@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Acme Outfitters — Trail Shoes</title>
+<style>
+ body{font-family:sans-serif;margin:0} header,footer{background:#eee;padding:8px}
+ nav a{margin-right:8px} .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px}
+ .card{border:1px solid #ccc;padding:8px} .toast{position:fixed;bottom:10px;right:10px;background:#333;color:#fff;padding:8px}
+ #cookie{position:fixed;bottom:0;left:0;right:0;background:#ffd;padding:12px}
+ .hidden{display:none}
+</style></head>
+<body>
+<header>
+  <a href="/"><img alt="Acme Outfitters" src="data:,"></a>
+  <nav aria-label="Primary">
+    <a href="/men">Men</a><a href="/women">Women</a><a href="/kids">Kids</a><a href="/sale">Sale</a>
+    <a href="/brands">Brands</a><a href="/new">New arrivals</a><a href="/outlet">Outlet</a><a href="/gift">Gift cards</a>
+  </nav>
+  <form role="search" action="/search">
+    <label for="q">Search products</label><input id="q" name="q" type="search" placeholder="Search">
+    <button>Search</button>
+  </form>
+  <a href="/cart" id="cart">Cart (0)</a>
+</header>
+<main>
+  <h1>Trail running shoes</h1>
+  <section>
+    <h2>Filters</h2>
+    <label><input type="checkbox" name="wp"> Waterproof</label>
+    <label>Size <select name="size"><option>Any</option><option>8</option><option>9</option><option>10</option><option>11</option></select></label>
+    <label>Sort <select name="sort"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select></label>
+  </section>
+  <section>
+    <h2>Results</h2>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section>
+    <h2>Buying guide</h2>
+    <p>Trail shoes differ from road shoes in three ways: outsole grip, upper protection and stack height.
+    Aggressive lugs (4–6 mm) help on mud, while shallower lugs suit hardpack.</p>
+    <h3>Fit</h3>
+    <p>Leave a thumb's width at the toe. Feet swell on long runs, and descents push toes forward.</p>
+    <h3>Waterproofing</h3>
+    <p>Waterproof membranes keep out puddles but trap heat. In warm climates, choose mesh that drains fast.</p>
+    <table><tr><th>Model</th><th>Drop</th><th>Weight</th></tr>
+      <tr><td>Ridge 3</td><td>6 mm</td><td>290 g</td></tr><tr><td>Scree Pro</td><td>4 mm</td><td>310 g</td></tr></table>
+  </section>
+  <section>
+    <h2>Newsletter</h2>
+    <form id="signup"><label for="email">Email</label><input id="email" type="email" required>
+      <label><input type="checkbox" id="terms"> I agree to the terms</label>
+      <button type="submit">Subscribe</button></form>
+    <p id="signup-msg" role="status"></p>
+  </section>
+</main>
+<footer>
+  <nav aria-label="Footer">
+    <a href="/about">About</a><a href="/careers">Careers</a><a href="/press">Press</a><a href="/help">Help</a>
+    <a href="/returns">Returns</a><a href="/shipping">Shipping</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+    <a href="/accessibility">Accessibility</a><a href="/stores">Store locator</a><a href="/blog">Blog</a><a href="/affiliates">Affiliates</a>
+  </nav>
+  <p>© 2026 Acme Outfitters</p>
+</footer>
+<div id="cookie" role="dialog" aria-label="Cookie consent">
+  <p>We use cookies to improve your experience.</p>
+  <button id="accept">Accept all</button><button id="reject">Reject</button>
+</div>
+<div id="toast" class="toast hidden" role="alert"></div>
+<script>
+ const products = ['Ridge 3','Scree Pro','Talus Lite','Moraine GTX','Cairn','Switchback 2','Fell Racer','Arete','Gully'];
+ let cart = 0;
+ function render(sort) {
+   const grid = document.getElementById('grid');
+   const list = sort ? [...products].sort() : products;
+   grid.innerHTML = list.map((p,i)=>`<div class="card"><h3>${p}</h3><p>$${(99+i*10)}.00</p>
+     <a href="/p/${i}">Details</a> <button data-p="${p}">Add ${p} to cart</button></div>`).join('');
+   grid.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+     cart++; document.getElementById('cart').textContent=`Cart (${cart})`;
+     const t=document.getElementById('toast'); t.textContent=`${b.dataset.p} added to cart`; t.classList.remove('hidden');
+   });
+ }
+ render(false);
+ document.querySelector('select[name=sort]').onchange = (e)=> render(e.target.selectedIndex>0); // re-render: new nodes
+ document.getElementById('accept').onclick=()=>document.getElementById('cookie').remove();
+ document.getElementById('reject').onclick=()=>document.getElementById('cookie').remove();
+ document.getElementById('signup').onsubmit=(e)=>{e.preventDefault();
+   document.getElementById('signup-msg').textContent = document.getElementById('terms').checked ? 'Thanks! Check your inbox.' : 'Please accept the terms.';};
+</script>
+</body></html>

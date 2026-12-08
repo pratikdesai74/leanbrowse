@@ -1,0 +1,134 @@
+/**
+ * End-to-end smoke test: drives the MCP server against local fixture pages
+ * and checks the behaviours the project promises.
+ */
+import assert from 'node:assert/strict';
+import { connect } from './client.js';
+import { serveFixtures } from './serve.js';
+import { countTokens } from '../src/tokens.js';
+
+const exe = process.env.LEANBROWSE_EXECUTABLE_PATH;
+const { url, server } = await serveFixtures();
+const mcp = await connect(process.execPath, ['dist/src/index.js', ...(exe ? ['--executable-path', exe] : [])]);
+const verbose = process.argv.includes('-v');
+let failures = 0;
+
+async function step(name: string, fn: () => Promise<void>) {
+  try { await fn(); console.log(`ok   ${name}`); }
+  catch (e: any) { failures++; console.log(`FAIL ${name}\n     ${e.message.split('\n').join('\n     ')}`); }
+}
+const show = (label: string, s: string) => { if (verbose) console.log(`\n--- ${label} (${countTokens(s)} tok) ---\n${s}\n`); };
+const idOf = (view: string, re: RegExp) => {
+  const line = view.split('\n').find((l) => re.test(l));
+  assert.ok(line, `no line matching ${re} in:\n${view}`);
+  return line!.replace(/^[+~] /, '').split(' ')[0];
+};
+
+let view = '';
+await step('navigate returns compact view with stable ids', async () => {
+  view = await mcp.call('navigate', { url: `${url}/shop.html` });
+  show('navigate', view);
+  assert.match(view, /^# Acme Outfitters/);
+  assert.match(view, /e\d+ searchbox "Search products"/);
+  assert.match(view, /\[dialog "Cookie consent"\]/);
+  assert.ok(countTokens(view) <= 1500);
+});
+
+await step('budget is respected and omitted elements are summarized', async () => {
+  const small = await mcp.call('snapshot', { max_tokens: 200 });
+  show('snapshot 200', small);
+  assert.ok(countTokens(small) <= 200, `got ${countTokens(small)}`);
+  assert.match(small, /… not shown: \d+ in/);
+  // The cookie dialog has top priority, so it survives a tiny budget.
+  assert.match(small, /Accept all/);
+});
+
+await step('click returns a diff, not a full page', async () => {
+  const accept = idOf(view, /button "Accept all"/);
+  const d = await mcp.call('click', { id: accept });
+  show('click accept', d);
+  assert.match(d, /- removed 2/);
+  assert.ok(countTokens(d) < 60);
+});
+
+await step('click reports changed element and new alert text', async () => {
+  const add = idOf(view, /button "Add Ridge 3 to cart"/);
+  const d = await mcp.call('click', { id: add });
+  show('add to cart', d);
+  assert.match(d, /~ e\d+ link "Cart \(1\)"/);
+  assert.match(d, /> Ridge 3 added to cart/);
+});
+
+await step('ids are stable across re-renders', async () => {
+  const sort = idOf(view, /combobox "Sort"/);
+  const before = idOf(view, /button "Add Arete to cart"/);
+  const lines = view.split('\n');
+  const detailsBefore = lines[lines.indexOf('§ Arete') + 1].split(' ')[0];
+  const d = await mcp.call('select', { id: sort, values: ['Price: low to high'] });
+  show('select sort', d);
+  const after = await mcp.call('snapshot', { filter: 'Arete' });
+  show('filter Arete', after);
+  assert.equal(idOf(after, /button "Add Arete to cart"/), before);
+  const scoped = await mcp.call('snapshot', { scope: 'Arete' });
+  show('scope Arete', scoped);
+  assert.equal(idOf(scoped, /link "Details"/), detailsBefore, 'Details link of a re-sorted card kept its id');
+});
+
+await step('fill_form fills several fields and submits in one call', async () => {
+  const email = idOf(view, /textbox "Email"/);
+  const terms = idOf(view, /checkbox "I agree to the terms"/);
+  const sub = idOf(view, /button "Subscribe"/);
+  const d = await mcp.call('fill_form', { fields: { [email]: 'ada@example.com', [terms]: true }, submit_id: sub });
+  show('fill_form', d);
+  assert.match(d, /Thanks! Check your inbox/);
+});
+
+await step('read returns clean markdown without nav/footer', async () => {
+  const md = await mcp.call('read');
+  show('read', md);
+  assert.match(md, /# Trail running shoes/);
+  assert.match(md, /\| Ridge 3 \| 6 mm \| 290 g \|/);
+  assert.doesNotMatch(md, /Careers|Affiliates/);
+});
+
+await step('read section and query narrow the output', async () => {
+  const sec = await mcp.call('read', { section: 'Waterproofing' });
+  show('read section', sec);
+  assert.match(sec, /trap heat/);
+  assert.doesNotMatch(sec, /thumb/);
+  const q = await mcp.call('read', { query: 'lugs' });
+  show('read query', q);
+  assert.match(q, /Aggressive lugs/);
+});
+
+await step('read paginates under a tight budget', async () => {
+  const p1 = await mcp.call('read', { max_tokens: 120 });
+  show('read p1', p1);
+  assert.ok(countTokens(p1) <= 120, `got ${countTokens(p1)}`);
+  assert.match(p1, /page 1\/\d+/);
+});
+
+await step('navigation via click returns the new page view', async () => {
+  const fresh = await mcp.call('snapshot', { filter: 'Details' });
+  const det = idOf(fresh, /link "Details"/);
+  const d = await mcp.call('click', { id: det });
+  show('click details', d);
+  assert.match(d, /Navigated → .*\/p\/\d/);
+  assert.match(d, /# Ridge 3/);
+});
+
+await step('stale ids give a helpful error', async () => {
+  const r = await mcp.call('click', { id: 'e9999' });
+  assert.match(r, /no longer on the page/);
+});
+
+await step('stats reports token usage', async () => {
+  const s = await mcp.call('stats');
+  show('stats', s);
+  assert.match(s, /calls, \d+ output tokens/);
+});
+
+await mcp.close();
+server.close();
+console.log(failures ? `\n${failures} failed` : '\nall passed');
+process.exit(failures ? 1 : 0);

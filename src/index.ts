@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createServer } from './server.js';
+
+const HELP = `leanbrowse — a token-efficient browser for AI agents (MCP over stdio)
+
+Options:
+  --headed                 show the browser window (default: headless)
+  --executable-path <p>    browser executable to use
+  --channel <name>         browser channel (default: chrome; use "chromium" for bundled Chromium)
+  --user-data-dir <dir>    persistent profile (keeps cookies and logins between runs)
+  --viewport <WxH>         viewport size (default 1280x800)
+  --proxy <url>            proxy server for the browser
+  --view-budget <n>        default max_tokens for full page views (default 1500)
+  --action-budget <n>      default max_tokens for action results (default 600)
+  --read-budget <n>        default max_tokens for read (default 2000)
+`;
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+const flag = (name: string) => process.argv.includes(`--${name}`);
+
+if (flag('help') || flag('h')) {
+  process.stdout.write(HELP);
+  process.exit(0);
+}
+
+const [w, h] = (arg('viewport') ?? '1280x800').split('x').map(Number);
+const { server, session } = createServer({
+  headless: !flag('headed'),
+  executablePath: arg('executable-path') ?? process.env.LEANBROWSE_EXECUTABLE_PATH,
+  channel: arg('channel') ?? 'chrome',
+  userDataDir: arg('user-data-dir'),
+  viewport: { width: w || 1280, height: h || 800 },
+  proxy: arg('proxy'),
+  viewBudget: Number(arg('view-budget') ?? 1500),
+  actionBudget: Number(arg('action-budget') ?? 600),
+  readBudget: Number(arg('read-budget') ?? 2000),
+});
+
+await server.connect(new StdioServerTransport());
+const shutdown = async () => { await session.close(); process.exit(0); };
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+process.stdin.on('close', shutdown);
