@@ -122,6 +122,11 @@ await step('stale ids give a helpful error', async () => {
   assert.match(r, /no longer on the page/);
 });
 
+await step('screenshot returns a small image', async () => {
+  const r = await mcp.call('screenshot', { width: 400 });
+  assert.equal(r, '[image]');
+});
+
 await step('stats reports token usage', async () => {
   const s = await mcp.call('stats');
   show('stats', s);

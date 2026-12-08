@@ -159,15 +159,12 @@ export function createServer(opts: ServerOptions) {
     } else {
       const vp = page.viewportSize() ?? opts.viewport;
       const scale = Math.min(1, maxW / vp.width);
-      buf = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css',
-        clip: { x: 0, y: 0, width: vp.width, height: vp.height } });
-      if (scale < 1) {
-        // Downscale via CSS zoom-free trick: re-render at reduced device scale.
-        const cdp = await page.context().newCDPSession(page);
+      // CDP lets us downscale while capturing, which keeps the image (and its token cost) small.
+      const cdp = await page.context().newCDPSession(page);
+      try {
         const r: any = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 55, clip: { x: 0, y: 0, width: vp.width, height: vp.height, scale } });
-        await cdp.detach();
         buf = Buffer.from(r.data, 'base64');
-      }
+      } finally { await cdp.detach().catch(() => {}); }
     }
     return [{ type: 'image', data: buf.toString('base64'), mimeType: 'image/jpeg' }];
   }));
