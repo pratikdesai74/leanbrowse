@@ -9,8 +9,9 @@ sends only what changed after each action, and returns page text as clean
 Markdown on request. Each call can be given a token budget, and the browser
 decides what to keep within it.
 
-On the pages we tested, each task cost **67–100% fewer tokens** than with
-Playwright MCP, and 91–99% fewer in total ([benchmark](#benchmark)).
+On the pages we tested, each task used **54–100% fewer tokens** than with
+Playwright MCP or Chrome DevTools MCP, and about 90% fewer overall even
+without the largest page ([benchmark](#benchmark)).
 
 > Status: early MVP (v0.1). The project name is a working title.
 
@@ -76,6 +77,8 @@ Waterproof membranes keep out puddles but trap heat. In warm climates, choose me
 
 Requires Node.js 20+ and Google Chrome (or any Chromium; see options).
 
+Once it's published to npm, `npx leanbrowse` will be all you need. Until then:
+
 ```sh
 git clone https://github.com/pratikdesai74/leanbrowse && cd leanbrowse
 npm install && npm run build
@@ -134,43 +137,47 @@ Every tool accepts `max_tokens`.
 
 ## Benchmark
 
-`npm run bench` runs both leanbrowse and [Playwright MCP](https://github.com/microsoft/playwright-mcp)
-(`@playwright/mcp` 0.0.86) as real MCP servers over stdio, drives them through
-the same tasks, and counts the tokens in everything each tool returns
-(o200k_base tokenizer). Exact counts differ by model, but the ratios hold.
+`npm run bench` runs leanbrowse, [Playwright MCP](https://github.com/microsoft/playwright-mcp)
+(`@playwright/mcp` 0.0.86) and [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)
+(`chrome-devtools-mcp` 1.16.0) as real MCP servers over stdio. It drives them
+all through the same tasks and counts the tokens in everything each one
+returns (o200k_base tokenizer). Exact counts differ by model, but the ratios
+hold. [TESTING.md](TESTING.md) explains how to rerun it, add your own sites
+and browsers, and check the results with a real agent.
 
-Results from 2026-12-08 (full table in [bench/RESULTS.md](bench/RESULTS.md)):
+Results from 2026-12-10 (full table in [bench/RESULTS.md](bench/RESULTS.md)):
 
-| Site | Task | leanbrowse | Playwright MCP | Saved |
+| Site | Task | leanbrowse | Playwright MCP | Chrome DevTools MCP |
 |---|---|---:|---:|---:|
-| PyPI package page | open page | 1,074 | 8,050 | 87% |
-| PyPI package page | click a tab + see result | 433 | 31,856 | 99% |
-| GitHub repo page | open page | 900 | 19,630 | 95% |
-| GitHub repo page | open + read text | 2,826 | 19,630 | 86% |
-| GitHub repo page | click + see result | 506 | 13,900 | 96% |
-| Node.js API docs | open page | 975 | 295,731 | 100% |
-| Local shop fixture | click "Add to cart" + see result | 22 | 2,251 | 99% |
-| **All 17 tasks** | | **16,692** | **1,320,445** | **99%** |
+| PyPI package page | open page | 1,076 | 8,058 | 7,079 |
+| PyPI package page | click a tab + see result | 433 | 31,873 | 20,174 |
+| GitHub repo page | open page | 900 | 19,777 | 18,147 |
+| GitHub repo page | open + read text | 2,833 | 19,777 | 18,147 |
+| GitHub repo page | click + see result | 479 | 13,745 | 8,475 |
+| Node.js API docs | open page | 975 | 295,731 | 264,269 |
+| Local shop fixture | click "Add to cart" + see result | 22 | 2,251 | 2,030 |
+| Local shop fixture | search + see result | 56 | 250 | 122 |
+| **All 17 tasks** | | **16,592** | **1,321,057** | **1,169,417** |
+| **Without Node.js docs** (13 tasks) | | **11,615** | **138,245** (−92%) | **112,415** (−90%) |
 
-Without the Node.js docs page (one very large page), the total is 11,715 vs
-137,633 tokens, **91% saved**. Tool definitions, which are sent with every
-model request, are 2,147 tokens for leanbrowse and 4,572 for Playwright MCP.
+Tool definitions, which are sent with every model request, are 2,147 tokens for
+leanbrowse, 4,572 for Playwright MCP and 7,849 for Chrome DevTools MCP.
 
 **How to read these numbers:**
 
-- Recent Playwright MCP versions save the snapshot to a file after
-  `browser_navigate` and `browser_click`, and return a link to it. To see the
-  page, an agent calls `browser_snapshot`, so the benchmark counts that call too.
+- Playwright MCP and Chrome DevTools MCP often answer an action with only a
+  confirmation or a link to a snapshot file. An agent then has to call their
+  snapshot tool to see the page, so the benchmark counts that call too.
 - leanbrowse's views are capped by a budget (1,500 tokens by default). On a
   big page the agent may need a follow-up call (`snapshot` with a `filter`, or
   `read` with a `section`) to find something that didn't fit. The benchmark
-  counts those calls when it needs them ("incl. 88 to find the target"), but a
-  real agent may need more of them than a scripted run.
+  counts those calls when it needs them, but a real agent may need more of them
+  than a scripted run. The agent run in [TESTING.md](TESTING.md#3-agent-run-the-real-test)
+  measures this.
 - "open + read text" for leanbrowse counts the first `read` page (up to 2,000
-  tokens). Playwright MCP's snapshot contains all of the page text.
-- The benchmark covers only the sites reachable from our build environment.
-  Wikipedia, Hacker News and MDN are in `bench/sites.ts` and run when you can
-  reach them. Add your own sites there.
+  tokens). The other browsers' snapshots contain all of the page text.
+- The published run covers the sites our build environment could reach.
+  Wikipedia, Hacker News and MDN are in `bench/sites.ts` and run on your machine.
 
 ## How it works
 
@@ -185,7 +192,7 @@ src/
   dom/collect.ts  Runs in the page: finds controls, names, states, regions, stable ids
   dom/extract.ts  Runs in the page: picks main content, strips boilerplate
 test/             Smoke test (MCP client against local fixture pages)
-bench/            Token benchmark against Playwright MCP
+bench/            Token benchmark: browser adapters, sites, results
 ```
 
 - **Finding controls.** One DOM pass collects links, buttons, form fields,
@@ -215,11 +222,29 @@ Planned, in rough order:
 - [ ] Plain HTTP API alongside MCP, and parallel sessions
 - [ ] Python client
 - [ ] Publish to npm
+- [ ] More browsers in the benchmark (Browser Use, Stagehand, Steel)
+- [ ] Agent-level benchmark: task success rate and total tokens per task
+
+## Testing
+
+```sh
+npm test               # end-to-end tests against local fixture pages
+npm run bench          # token benchmark vs Playwright MCP and Chrome DevTools MCP
+npm run bench:offline  # the same, on the local fixture only (no network)
+```
+
+[TESTING.md](TESTING.md) covers all three levels of testing: automated tests,
+the token benchmark, and a side-by-side run with a real agent.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Any change to what the browser sends to
 the model should come with before-and-after benchmark numbers.
+
+## Contributors
+
+- **Pratik** ([@pratikdesai74](https://github.com/pratikdesai74)): creator and maintainer
+- **Claude** (Anthropic's AI model, via [Claude Code](https://claude.com/claude-code)): co-author
 
 ## License
 

@@ -1,0 +1,164 @@
+{
+  "date": "2026-12-10T16:17:35.022Z",
+  "toolDefinitions": {
+    "lean": 2147,
+    "pw": 4572,
+    "cdt": 7849
+  },
+  "rows": [
+    {
+      "site": "Local shop fixture",
+      "task": "open page",
+      "tokens": {
+        "lean": 512,
+        "pw": 2268,
+        "cdt": 2073
+      }
+    },
+    {
+      "site": "Local shop fixture",
+      "task": "open + read text",
+      "tokens": {
+        "lean": 759,
+        "pw": 2268,
+        "cdt": 2073
+      }
+    },
+    {
+      "site": "Local shop fixture",
+      "task": "re-observe",
+      "tokens": {
+        "lean": 512,
+        "pw": 2127,
+        "cdt": 1987
+      }
+    },
+    {
+      "site": "Local shop fixture",
+      "task": "click + see result",
+      "tokens": {
+        "lean": 22,
+        "pw": 2251,
+        "cdt": 2030
+      }
+    },
+    {
+      "site": "Local shop fixture",
+      "task": "search + see result",
+      "tokens": {
+        "lean": 56,
+        "pw": 250,
+        "cdt": 122
+      }
+    },
+    {
+      "site": "PyPI package page",
+      "task": "open page",
+      "tokens": {
+        "lean": 1076,
+        "pw": 8058,
+        "cdt": 7079
+      }
+    },
+    {
+      "site": "PyPI package page",
+      "task": "open + read text",
+      "tokens": {
+        "lean": 2057,
+        "pw": 8058,
+        "cdt": 7079
+      }
+    },
+    {
+      "site": "PyPI package page",
+      "task": "re-observe",
+      "tokens": {
+        "lean": 1076,
+        "pw": 8213,
+        "cdt": 6960
+      }
+    },
+    {
+      "site": "PyPI package page",
+      "task": "click + see result",
+      "tokens": {
+        "lean": 433,
+        "pw": 31873,
+        "cdt": 20174
+      }
+    },
+    {
+      "site": "GitHub repo page",
+      "task": "open page",
+      "tokens": {
+        "lean": 900,
+        "pw": 19777,
+        "cdt": 18147
+      }
+    },
+    {
+      "site": "GitHub repo page",
+      "task": "open + read text",
+      "tokens": {
+        "lean": 2833,
+        "pw": 19777,
+        "cdt": 18147
+      }
+    },
+    {
+      "site": "GitHub repo page",
+      "task": "re-observe",
+      "tokens": {
+        "lean": 900,
+        "pw": 19580,
+        "cdt": 18069
+      }
+    },
+    {
+      "site": "GitHub repo page",
+      "task": "click + see result",
+      "tokens": {
+        "lean": 479,
+        "pw": 13745,
+        "cdt": 8475
+      }
+    },
+    {
+      "site": "Node.js API docs",
+      "task": "open page",
+      "tokens": {
+        "lean": 975,
+        "pw": 295731,
+        "cdt": 264269
+      }
+    },
+    {
+      "site": "Node.js API docs",
+      "task": "open + read text",
+      "tokens": {
+        "lean": 2856,
+        "pw": 295731,
+        "cdt": 264269
+      }
+    },
+    {
+      "site": "Node.js API docs",
+      "task": "re-observe",
+      "tokens": {
+        "lean": 988,
+        "pw": 295643,
+        "cdt": 264226
+      }
+    },
+    {
+      "site": "Node.js API docs",
+      "task": "click + see result",
+      "tokens": {
+        "lean": 158,
+        "pw": 295707,
+        "cdt": 264238
+      },
+      "note": "incl. finding the target"
+    }
+  ]
+}

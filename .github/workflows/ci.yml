@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # GitHub's Ubuntu runners ship Google Chrome at /usr/bin/google-chrome.
+      - name: Smoke tests
+        run: npm test
+        env:
+          LEANBROWSE_EXECUTABLE_PATH: /usr/bin/google-chrome
+      - name: Offline benchmark (fixture page, all browsers)
+        run: npm run bench:offline -- --out bench-fixture.md
+        env:
+          LEANBROWSE_EXECUTABLE_PATH: /usr/bin/google-chrome
+      - name: Benchmark summary
+        run: cat bench-fixture.md >> "$GITHUB_STEP_SUMMARY"
