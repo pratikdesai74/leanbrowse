@@ -15,7 +15,8 @@ jobs:
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}"
-          git -c "http.extraheader=AUTHORIZATION: bearer ${{ github.token }}" fetch -q --depth 1 origin "${{ github.ref }}"
+          auth=$(printf 'x-access-token:%s' "${{ github.token }}" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "${{ github.ref }}"
           git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
