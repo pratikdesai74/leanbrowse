@@ -21,6 +21,8 @@ export interface SessionOptions {
   domainPolicy?: DomainPolicy;
   /** Start with this saved storage state (cookies and local storage) file. */
   storageState?: string;
+  /** Share one browser process between sessions (HTTP mode): each session gets its own context. */
+  sharedBrowser?: () => Promise<Browser>;
 }
 
 /** A non-HTML document (currently PDF) opened in a tab, read as text. */
@@ -65,7 +67,10 @@ export class BrowserSession {
       proxy: this.opts.proxy ? { server: this.opts.proxy, bypass: 'localhost,127.0.0.1' } : undefined,
     };
     const ctxOpts = { viewport: this.opts.viewport };
-    if (this.opts.userDataDir) {
+    if (this.opts.sharedBrowser) {
+      const b = await this.opts.sharedBrowser();
+      this.context = await b.newContext({ ...ctxOpts, storageState: this.opts.storageState });
+    } else if (this.opts.userDataDir) {
       this.context = await chromium.launchPersistentContext(this.opts.userDataDir, { ...launchOpts, ...ctxOpts });
       for (const p of this.context.pages()) this.track(p);
     } else {
