@@ -10,7 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs, which actions/checkout does not support yet.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git -c "http.extraheader=AUTHORIZATION: bearer ${{ github.token }}" fetch -q --depth 1 origin "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 22
