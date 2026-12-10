@@ -7,6 +7,7 @@ import { BrowserSession, type SessionOptions, type TextDocument } from './sessio
 import { renderDiff, renderView } from './view.js';
 import { outline, paginate, pickSection, searchBlocks } from './markdown.js';
 import { countTokens } from './tokens.js';
+import { DomainPolicy, SecretVault, injectionWarning, riskOf, type ConfirmMode } from './safety.js';
 
 export interface ServerOptions extends SessionOptions {
   /** Default max_tokens for full views (navigate, snapshot). */
@@ -15,6 +16,12 @@ export interface ServerOptions extends SessionOptions {
   actionBudget: number;
   /** Default max_tokens for read. */
   readBudget: number;
+  /** JSON file of secrets the agent can use via {{secret:name}} but never see. */
+  secretsFile?: string;
+  /** 'risky' (default): payments, sends and deletes need confirmation. 'never': no checks. */
+  confirm?: ConfirmMode;
+  allowDomains?: string[];
+  blockDomains?: string[];
 }
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
@@ -26,7 +33,9 @@ const budget = z.number().int().min(50).max(50000).optional()
 const elementId = z.string().regex(/^(f\d+)?e\d+$/).describe('Element id from a view, e.g. "e12" (or "f2e5" inside an iframe).');
 
 export function createServer(opts: ServerOptions) {
-  const session = new BrowserSession(opts);
+  const vault = new SecretVault(opts.secretsFile);
+  const policy = new DomainPolicy(opts.allowDomains, opts.blockDomains);
+  const session = new BrowserSession({ ...opts, domainPolicy: policy });
   const server = new McpServer({ name: 'leanbrowse', version: '0.1.0' });
   const stats: CallStat[] = [];
 
@@ -45,10 +54,48 @@ export function createServer(opts: ServerOptions) {
       }
       const notes = session.takeNotes();
       if (notes && content[0]?.type === 'text') content[0] = { type: 'text', text: `${notes}\n${content[0].text}` };
+      // Safety pass over everything the model will see: scrub secrets, flag injection attempts.
+      content = content.map((c) => {
+        if (c.type !== 'text') return c;
+        let text = vault.redact(c.text);
+        const warn = name === 'stats' ? undefined : injectionWarning(text);
+        if (warn) text = `${warn}\n${text}`;
+        return { type: 'text', text };
+      });
       const tokens = content.reduce((n, c) => n + (c.type === 'text' ? countTokens(c.text) : 0), 0);
       stats.push({ tool: name, tokens, ms: Date.now() - t0 });
       return { content, isError };
     };
+
+  /**
+   * Gate for actions that are hard to undo (payments, sends, deletes). Asks the
+   * human directly through MCP elicitation when the client supports it;
+   * otherwise tells the agent to get the user's OK and retry with confirm=true.
+   * Returns undefined to proceed, or a message to return instead.
+   */
+  const gate = async (id: string, confirm: boolean | undefined): Promise<string | undefined> => {
+    if (opts.confirm === 'never' || confirm) return undefined;
+    const page = await session.page();
+    let label = session.previous(page)?.elements.find((e) => e.id === id)?.name;
+    if (!label) {
+      label = await (await session.handle(id)).evaluate((el) =>
+        (el.getAttribute('aria-label') || (el as HTMLElement).innerText || (el as HTMLInputElement).value || '').trim().slice(0, 80));
+    }
+    const kind = riskOf(label ?? '');
+    if (!kind) return undefined;
+    const question = `The agent wants to click "${label}" on ${page.url()}. This looks like a ${kind} action that may not be reversible. Allow it?`;
+    if (server.server.getClientCapabilities()?.elicitation) {
+      try {
+        const r: any = await server.server.elicitInput({
+          message: question,
+          requestedSchema: { type: 'object', properties: { allow: { type: 'boolean', title: 'Allow this action' } }, required: ['allow'] },
+        });
+        if (r.action === 'accept' && r.content?.allow) return undefined;
+        return `Not done: the user declined "${label}".`;
+      } catch { /* fall through to asking via the agent */ }
+    }
+    return `Not done: "${label}" looks like a ${kind} action. Ask the user to approve it, then call again with confirm=true.`;
+  };
 
   /** After an action: diff against the last view and remember the new state. */
   const diffAfter = async (page: Page, maxTokens: number | undefined, note = '') => {
@@ -77,6 +124,8 @@ export function createServer(opts: ServerOptions) {
     inputSchema: { url: z.string().describe('Absolute URL, or a bare domain.'), max_tokens: budget },
   }, tool('navigate', async ({ url, max_tokens }: { url: string; max_tokens?: number }) => {
     const target = /^[a-z]+:/i.test(url) ? url : `https://${url}`;
+    const why = policy.check(target);
+    if (why) throw new Error(`Navigation blocked: ${why}`);
     const { page, pdf } = await session.open(target);
     if (pdf) return pdfSummary(pdf);
     return fullView(page, max_tokens);
@@ -179,15 +228,17 @@ export function createServer(opts: ServerOptions) {
 
   server.registerTool('click', {
     description: 'Click an element by id. Returns only what changed (added/changed/removed elements and new text), or the new page view if it navigated.',
-    inputSchema: { id: elementId, max_tokens: budget },
-  }, tool('click', async ({ id, max_tokens }: { id: string; max_tokens?: number }) => {
+    inputSchema: { id: elementId, confirm: z.boolean().optional().describe('Set only after the user approved a payment, send or delete.'), max_tokens: budget },
+  }, tool('click', async ({ id, confirm, max_tokens }: { id: string; confirm?: boolean; max_tokens?: number }) => {
+    const blocked = await gate(id, confirm);
+    if (blocked) return blocked;
     const h = await session.handle(id);
     const page = await session.act(async () => { await h.click({ timeout: 8000 }); });
     return diffAfter(page, max_tokens);
   }));
 
   server.registerTool('type', {
-    description: 'Replace the text of an input, textarea or editable element. Set submit=true to press Enter afterwards. Returns what changed.',
+    description: 'Replace the text of an input, textarea or editable element. Set submit=true to press Enter afterwards. For passwords and other secrets write {{secret:name}} (see the secrets tool): the value is filled in the browser and never shown to you. Returns what changed.',
     inputSchema: {
       id: elementId,
       text: z.string(),
@@ -196,8 +247,10 @@ export function createServer(opts: ServerOptions) {
     },
   }, tool('type', async ({ id, text, submit, max_tokens }: { id: string; text: string; submit?: boolean; max_tokens?: number }) => {
     const h = await session.handle(id);
+    const frameUrl = (await h.ownerFrame())?.url() ?? '';
+    const value = vault.resolve(text, frameUrl);
     const page = await session.act(async () => {
-      await h.fill(text, { timeout: 8000 });
+      await h.fill(value, { timeout: 8000 });
       if (submit) await h.press('Enter');
     });
     return diffAfter(page, max_tokens);
@@ -216,13 +269,18 @@ export function createServer(opts: ServerOptions) {
   }));
 
   server.registerTool('fill_form', {
-    description: 'Fill several fields in one call: {"e5": "Ada", "e6": "ada@example.com", "e9": true}. Strings fill text fields or pick select options; booleans set checkboxes/radios. Optionally click submit_id afterwards. Returns what changed.',
+    description: 'Fill several fields in one call: {"e5": "Ada", "e6": "{{secret:password}}", "e9": true}. Strings fill text fields or pick select options; booleans set checkboxes/radios; {{secret:name}} fills a secret you never see. Optionally click submit_id afterwards. Returns what changed.',
     inputSchema: {
       fields: z.record(z.string(), z.union([z.string(), z.boolean()])),
       submit_id: elementId.optional(),
+      confirm: z.boolean().optional().describe('Set only after the user approved a payment, send or delete.'),
       max_tokens: budget,
     },
-  }, tool('fill_form', async ({ fields, submit_id, max_tokens }: { fields: Record<string, string | boolean>; submit_id?: string; max_tokens?: number }) => {
+  }, tool('fill_form', async ({ fields, submit_id, confirm, max_tokens }: { fields: Record<string, string | boolean>; submit_id?: string; confirm?: boolean; max_tokens?: number }) => {
+    if (submit_id) {
+      const blocked = await gate(submit_id, confirm);
+      if (blocked) return blocked;
+    }
     const page = await session.act(async () => {
       for (const [id, v] of Object.entries(fields)) {
         const h = await session.handle(id);
@@ -231,7 +289,7 @@ export function createServer(opts: ServerOptions) {
         if (tag === 'SELECT') {
           try { await h.selectOption({ label: v }, { timeout: 2000 }); } catch { await h.selectOption(v, { timeout: 3000 }); }
         } else {
-          await h.fill(v, { timeout: 5000 });
+          await h.fill(vault.resolve(v, (await h.ownerFrame())?.url() ?? ''), { timeout: 5000 });
         }
       }
       if (submit_id) await (await session.handle(submit_id)).click({ timeout: 8000 });
@@ -337,6 +395,14 @@ export function createServer(opts: ServerOptions) {
   }));
 
   // ---- observability -----------------------------------------------------------------
+
+  server.registerTool('secrets', {
+    description: 'List the names of secrets you can use with {{secret:name}} in type() or fill_form(). Values are never shown.',
+    inputSchema: {},
+  }, tool('secrets', async () => {
+    const names = vault.names();
+    return names.length ? `Secrets: ${names.join(', ')}` : 'No secrets configured. The user can add them with --secrets <file.json> or LEANBROWSE_SECRET_<NAME> environment variables.';
+  }));
 
   server.registerTool('stats', {
     description: 'Token usage of this session so far, per tool call (output tokens, o200k approximation).',

@@ -9,7 +9,11 @@ import { countTokens } from '../src/tokens.js';
 
 const exe = process.env.LEANBROWSE_EXECUTABLE_PATH;
 const { url, server } = await serveFixtures();
-const mcp = await connect(process.execPath, ['dist/src/index.js', ...(exe ? ['--executable-path', exe] : [])]);
+const CARD = '4242424242424242';
+const mcp = await connect(process.execPath, ['dist/src/index.js', ...(exe ? ['--executable-path', exe] : [])], {
+  LEANBROWSE_SECRET_CARD: CARD,
+  LEANBROWSE_SECRET_CARD_DOMAINS: 'localhost',
+});
 const verbose = process.argv.includes('-v');
 let failures = 0;
 
@@ -144,10 +148,22 @@ await step('click inside shadow DOM', async () => {
   assert.match(d, /Plan set to Pro plan/);
 });
 
-await step('type and submit inside a cross-origin iframe', async () => {
-  await mcp.call('type', { id: idOf(w, /textbox "Card number"/), text: '4242 4242 4242 4242' });
-  const d = await mcp.call('click', { id: idOf(w, /button "Pay \$20"/) });
-  show('iframe pay', d);
+await step('secrets are filled but never shown, inside a cross-origin iframe', async () => {
+  const d = await mcp.call('type', { id: idOf(w, /textbox "Card number"/), text: '{{secret:card}}' });
+  show('type secret', d);
+  assert.doesNotMatch(d, new RegExp(CARD));
+  assert.match(d, /\{\{secret:card\}\}/);
+  const view = await mcp.call('snapshot', { scope: 'iframe' });
+  assert.doesNotMatch(view, new RegExp(CARD));
+});
+
+await step('payments need confirmation, then go through with confirm=true', async () => {
+  const pay = idOf(w, /button "Pay \$20"/);
+  const blocked = await mcp.call('click', { id: pay });
+  show('pay blocked', blocked);
+  assert.match(blocked, /Not done: "Pay \$20" looks like a payment/);
+  const d = await mcp.call('click', { id: pay, confirm: true });
+  show('pay confirmed', d);
   assert.match(d, /Payment authorized/);
 });
 
@@ -182,6 +198,35 @@ await step('PDFs open as text documents', async () => {
   show('pdf page 2', p2);
   assert.match(p2, /Headcount was 48/);
   assert.doesNotMatch(p2, /Revenue/);
+});
+
+// ---- safety ---------------------------------------------------------------------------
+
+await step('secrets locked to a domain are refused elsewhere', async () => {
+  const v = await mcp.call('navigate', { url: `${url}/shop.html` });
+  const r = await mcp.call('type', { id: idOf(v, /textbox "Email"/), text: '{{secret:card}}' });
+  show('secret wrong domain', r);
+  assert.match(r, /may only be used on localhost, not on 127\.0\.0\.1/);
+});
+
+await step('secrets tool lists names only', async () => {
+  const r = await mcp.call('secrets');
+  assert.match(r, /card \(only on localhost\)/);
+  assert.doesNotMatch(r, new RegExp(CARD));
+});
+
+await step('prompt injection in page text is flagged', async () => {
+  await mcp.call('navigate', { url: `${url}/inject.html` });
+  const md = await mcp.call('read');
+  show('inject read', md);
+  assert.match(md, /^⚠ Possible prompt injection/);
+});
+
+await step('domain block list stops navigation', async () => {
+  const other = await connect(process.execPath, ['dist/src/index.js', '--block-domains', 'example.com', ...(exe ? ['--executable-path', exe] : [])]);
+  const r = await other.call('navigate', { url: 'https://www.example.com/' });
+  await other.close();
+  assert.match(r, /Navigation blocked: www\.example\.com is on the block list/);
 });
 
 await step('stats reports token usage', async () => {

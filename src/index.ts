@@ -14,6 +14,13 @@ Options:
   --view-budget <n>        default max_tokens for full page views (default 1500)
   --action-budget <n>      default max_tokens for action results (default 600)
   --read-budget <n>        default max_tokens for read (default 2000)
+
+Safety:
+  --secrets <file.json>    secrets usable as {{secret:name}}, never shown to the model
+                           (also LEANBROWSE_SECRET_<NAME>=value environment variables)
+  --confirm <mode>         risky (default): payments, sends and deletes need approval; never
+  --allow-domains <list>   only allow navigation to these domains (comma-separated)
+  --block-domains <list>   never navigate to these domains
 `;
 
 function arg(name: string): string | undefined {
@@ -38,6 +45,10 @@ const { server, session } = createServer({
   viewBudget: Number(arg('view-budget') ?? 1500),
   actionBudget: Number(arg('action-budget') ?? 600),
   readBudget: Number(arg('read-budget') ?? 2000),
+  secretsFile: arg('secrets'),
+  confirm: (arg('confirm') as 'risky' | 'never' | undefined) ?? 'risky',
+  allowDomains: arg('allow-domains')?.split(',').map((d) => d.trim()).filter(Boolean),
+  blockDomains: arg('block-domains')?.split(',').map((d) => d.trim()).filter(Boolean),
 });
 
 await server.connect(new StdioServerTransport());

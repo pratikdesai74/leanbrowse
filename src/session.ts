@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { extractText, getDocumentProxy } from 'unpdf';
+import type { DomainPolicy } from './safety.js';
 import { collectSnapshot, resolveId, waitForDomQuiet, type RawSnapshot } from './dom/collect.js';
 import { extractContent } from './dom/extract.js';
 import { htmlToMarkdown } from './markdown.js';
@@ -16,6 +17,8 @@ export interface SessionOptions {
   proxy?: string;
   /** Where files the page downloads are saved. */
   downloadsDir?: string;
+  /** Allow/block lists for top-level navigation. */
+  domainPolicy?: DomainPolicy;
 }
 
 /** A non-HTML document (currently PDF) opened in a tab, read as text. */
@@ -64,6 +67,19 @@ export class BrowserSession {
     } else {
       this.browser = await chromium.launch(launchOpts);
       this.context = await this.browser.newContext(ctxOpts);
+    }
+    const policy = this.opts.domainPolicy;
+    if (policy?.active) {
+      // Also stops links, redirects and scripts from taking a tab off the allow list.
+      await this.context.route('**/*', async (route) => {
+        const req = route.request();
+        const frame = req.frame();
+        if (req.isNavigationRequest() && frame === frame.page().mainFrame()) {
+          const why = policy.check(req.url());
+          if (why) { this.notes.push(`Blocked navigation to ${req.url()}: ${why}`); return route.abort('blockedbyclient'); }
+        }
+        return route.continue();
+      });
     }
     this.context.on('page', (p) => {
       if (this.pages.includes(p) || this.creating) return;
