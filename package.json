@@ -5,9 +5,12 @@
   "main": "dist/src/index.js",
   "scripts": {
     "build": "tsc",
+    "prepublishOnly": "npm run build && node dist/test/smoke.js",
     "start": "node dist/src/index.js",
     "test": "npm run build && node dist/test/smoke.js",
-    "bench": "npm run build && node dist/bench/run.js"
+    "test:verbose": "npm run build && node dist/test/smoke.js -v",
+    "bench": "npm run build && node dist/bench/run.js",
+    "bench:offline": "npm run build && node dist/bench/run.js --fixture"
   },
   "keywords": [
     "mcp",
@@ -29,6 +32,7 @@
     "@playwright/mcp": "^0.0.86",
     "@types/node": "^26.6.11",
     "@types/turndown": "^5.0.6",
+    "chrome-devtools-mcp": "^1.16.0",
     "typescript": "^7.0.2"
   },
   "type": "module",
@@ -50,5 +54,9 @@
   "homepage": "https://github.com/pratikdesai74/leanbrowse#readme",
   "bugs": {
     "url": "https://github.com/pratikdesai74/leanbrowse/issues"
-  }
+  },
+  "author": "Pratik (https://github.com/pratikdesai74)",
+  "contributors": [
+    "Claude (Anthropic) <noreply@anthropic.com>"
+  ]
 }

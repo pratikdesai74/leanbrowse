@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout does not support yet.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "${{ github.token }}" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # GitHub's Ubuntu runners ship Google Chrome at /usr/bin/google-chrome.
+      - name: Smoke tests
+        run: npm test
+        env:
+          LEANBROWSE_EXECUTABLE_PATH: /usr/bin/google-chrome
+      - name: Offline benchmark (fixture page, all browsers)
+        run: npm run bench:offline -- --out bench-fixture.md
+        env:
+          LEANBROWSE_EXECUTABLE_PATH: /usr/bin/google-chrome
+      - name: Benchmark summary
+        run: cat bench-fixture.md >> "$GITHUB_STEP_SUMMARY"
