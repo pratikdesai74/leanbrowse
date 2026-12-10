@@ -127,6 +127,63 @@ await step('screenshot returns a small image', async () => {
   assert.equal(r, '[image]');
 });
 
+// ---- page coverage: iframes, shadow DOM, uploads, waits, PDFs ----------------------
+
+let w = '';
+await step('iframes (cross-origin) and shadow DOM controls appear with ids', async () => {
+  w = await mcp.call('navigate', { url: `${url}/widgets.html` });
+  show('widgets', w);
+  assert.match(w, /\[iframe "Payment form"( › form)?\]/);
+  assert.match(w, /f\d+e\d+ textbox "Card number"/);
+  assert.match(w, /e\d+ button "Pro plan"/);
+});
+
+await step('click inside shadow DOM', async () => {
+  const d = await mcp.call('click', { id: idOf(w, /button "Pro plan"/) });
+  show('shadow click', d);
+  assert.match(d, /Plan set to Pro plan/);
+});
+
+await step('type and submit inside a cross-origin iframe', async () => {
+  await mcp.call('type', { id: idOf(w, /textbox "Card number"/), text: '4242 4242 4242 4242' });
+  const d = await mcp.call('click', { id: idOf(w, /button "Pay \$20"/) });
+  show('iframe pay', d);
+  assert.match(d, /Payment authorized/);
+});
+
+await step('read includes shadow DOM text and iframe content', async () => {
+  const md = await mcp.call('read');
+  show('widgets read', md);
+  assert.match(md, /Choose a plan/);
+  assert.match(md, /\[iframe: Payment form\]/);
+  assert.match(md, /processed securely/);
+});
+
+await step('upload through a button that opens a file picker', async () => {
+  const d = await mcp.call('upload', { id: idOf(w, /button "Choose photo"/), paths: ['test/fixtures/p.html'] });
+  show('upload', d);
+  assert.match(d, /Selected: p\.html/);
+});
+
+await step('wait_for waits for slow text', async () => {
+  await mcp.call('click', { id: idOf(w, /button "Generate report"/) });
+  const d = await mcp.call('wait_for', { text: 'Report ready' });
+  show('wait_for', d);
+  assert.doesNotMatch(d, /Timed out/);
+  const md = await mcp.call('read', { query: 'Report ready' });
+  assert.match(md, /42 rows/);
+});
+
+await step('PDFs open as text documents', async () => {
+  const v = await mcp.call('navigate', { url: `${url}/report.pdf` });
+  show('pdf navigate', v);
+  assert.match(v, /PDF document: .*\n2 pages/);
+  const p2 = await mcp.call('read', { section: 'Page 2' });
+  show('pdf page 2', p2);
+  assert.match(p2, /Headcount was 48/);
+  assert.doesNotMatch(p2, /Revenue/);
+});
+
 await step('stats reports token usage', async () => {
   const s = await mcp.call('stats');
   show('stats', s);

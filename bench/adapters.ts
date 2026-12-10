@@ -77,7 +77,7 @@ export class LeanAdapter implements BrowserAdapter {
   async find(view: string, name: RegExp, roles: RegExp, hint?: string) {
     const scan = (v: string) => {
       for (const line of v.split('\n')) {
-        const m = /^[+~]? ?(e\d+) (\S+) "([^"]*)"/.exec(line);
+        const m = /^[+~]? ?((?:f\d+)?e\d+) (\S+) "([^"]*)"/.exec(line);
         if (m && roles.test(m[2]) && name.test(m[3])) return { ref: m[1], label: m[3] };
       }
       return undefined;

@@ -125,16 +125,17 @@ const saved = (lean: number | undefined, other: number | undefined) =>
   lean === undefined || !other ? '–' : `${Math.round((1 - lean / other) * 100)}%`;
 
 const head = ['Site', 'Task', ...browsers.map((b) => b.name), ...others.map((o) => `Saved vs ${o.name}`)];
+const tail = (cells: string[]) => (cells.length ? ` ${cells.join(' | ')} |` : '');
 const lines = [
   `| ${head.join(' | ')} |`,
   `|${head.map((_, i) => (i < 2 ? '---' : '---:')).join('|')}|`,
-  ...rows.map((r) => `| ${r.site} | ${r.task}${r.note ? ` (${r.note})` : ''} | ${browsers.map((b) => fmt(r.tokens[b.id])).join(' | ')} | ${others.map((o) => saved(r.tokens.lean, r.tokens[o.id])).join(' | ')} |`),
+  ...rows.map((r) => `| ${r.site} | ${r.task}${r.note ? ` (${r.note})` : ''} | ${browsers.map((b) => fmt(r.tokens[b.id])).join(' | ')} |${tail(others.map((o) => saved(r.tokens.lean, r.tokens[o.id])))}`),
 ];
 
 // Totals only over tasks every browser completed, so the comparison is like for like.
 const complete = rows.filter((r) => browsers.every((b) => r.tokens[b.id] !== undefined));
 const total = (id: string) => complete.reduce((n, r) => n + (r.tokens[id] ?? 0), 0);
-lines.push(`| **Total** (${complete.length} tasks all browsers completed) | | ${browsers.map((b) => `**${fmt(total(b.id))}**`).join(' | ')} | ${others.map((o) => `**${saved(total('lean'), total(o.id))}**`).join(' | ')} |`);
+lines.push(`| **Total** (${complete.length} tasks all browsers completed) | | ${browsers.map((b) => `**${fmt(total(b.id))}**`).join(' | ')} |${tail(others.map((o) => `**${saved(total('lean'), total(o.id))}**`))}`);
 
 const defLine = `Tool definitions (sent with every model request): ${browsers.map((b) => `${b.name} ${fmt(defs[b.id])}`).join(', ')} tokens.`;
 const report = `${defLine}\n\nTokens returned to the model per task (o200k_base count; lower is better).\n\n${lines.join('\n')}\n`;

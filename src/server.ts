@@ -1,7 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Page } from 'playwright-core';
-import { BrowserSession, type SessionOptions } from './session.js';
+import { existsSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
+import { BrowserSession, type SessionOptions, type TextDocument } from './session.js';
 import { renderDiff, renderView } from './view.js';
 import { outline, paginate, pickSection, searchBlocks } from './markdown.js';
 import { countTokens } from './tokens.js';
@@ -21,7 +23,7 @@ interface CallStat { tool: string; tokens: number; ms: number }
 
 const budget = z.number().int().min(50).max(50000).optional()
   .describe('Upper bound on tokens in this response. The browser prioritizes and summarizes to fit.');
-const elementId = z.string().regex(/^e\d+$/).describe('Element id from a view, e.g. "e12".');
+const elementId = z.string().regex(/^(f\d+)?e\d+$/).describe('Element id from a view, e.g. "e12" (or "f2e5" inside an iframe).');
 
 export function createServer(opts: ServerOptions) {
   const session = new BrowserSession(opts);
@@ -56,6 +58,12 @@ export function createServer(opts: ServerOptions) {
     return renderDiff(prev, next, maxTokens ?? opts.actionBudget, note).text;
   };
 
+  const pdfSummary = (pdf: TextDocument) => {
+    const tokens = countTokens(pdf.pages.join('\n'));
+    const first = pdf.pages.find((t) => t.trim())?.trim().slice(0, 300) ?? '';
+    return `PDF document: ${pdf.url}\n${pdf.pages.length} pages, ~${tokens} tokens of text. Use read() to read it (section="Page 3" jumps to a page; query finds passages).\n> ${first.replace(/\s+/g, ' ')}`;
+  };
+
   const fullView = async (page: Page, maxTokens?: number, scope?: string, filter?: string) => {
     const snap = await session.snapshot(page);
     session.remember(page, snap);
@@ -68,11 +76,9 @@ export function createServer(opts: ServerOptions) {
     description: 'Open a URL in the current tab. Returns a compact view: one line per interactive element with a stable id (e.g. e12), grouped by page region. Use read() for page text.',
     inputSchema: { url: z.string().describe('Absolute URL, or a bare domain.'), max_tokens: budget },
   }, tool('navigate', async ({ url, max_tokens }: { url: string; max_tokens?: number }) => {
-    const page = await session.page();
     const target = /^[a-z]+:/i.test(url) ? url : `https://${url}`;
-    await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForLoadState('load', { timeout: 5000 }).catch(() => {});
-    await session.settle(page);
+    const { page, pdf } = await session.open(target);
+    if (pdf) return pdfSummary(pdf);
     return fullView(page, max_tokens);
   }));
 
@@ -262,6 +268,48 @@ export function createServer(opts: ServerOptions) {
     return diffAfter(page, max_tokens);
   }));
 
+  server.registerTool('wait_for', {
+    description: 'Wait until text appears (text) or disappears (gone) on the page, or for a number of seconds. Use after actions that start slow work (search results, uploads, payments). Returns what changed.',
+    inputSchema: {
+      text: z.string().optional(),
+      gone: z.string().optional(),
+      seconds: z.number().min(0).max(60).optional().describe('Plain wait, or the timeout for text/gone (default 15).'),
+      max_tokens: budget,
+    },
+  }, tool('wait_for', async ({ text, gone, seconds, max_tokens }: { text?: string; gone?: string; seconds?: number; max_tokens?: number }) => {
+    let note = '';
+    const page = await session.act(async (p) => {
+      const timeout = (seconds ?? 15) * 1000;
+      if (!text && !gone) { await p.waitForTimeout(timeout); return; }
+      try {
+        await p.waitForFunction(({ text, gone }) => {
+          const body = document.body?.innerText ?? '';
+          return (!text || body.includes(text)) && (!gone || !body.includes(gone));
+        }, { text, gone }, { timeout });
+      } catch {
+        note = `Timed out after ${timeout / 1000}s waiting for ${text ? `"${text}" to appear` : `"${gone}" to disappear`}.`;
+      }
+    });
+    return diffAfter(page, max_tokens, note);
+  }));
+
+  server.registerTool('upload', {
+    description: 'Upload local files through a file input, or through a button that opens a file picker. paths are files on the machine running leanbrowse.',
+    inputSchema: { id: elementId, paths: z.array(z.string()).min(1), max_tokens: budget },
+  }, tool('upload', async ({ id, paths, max_tokens }: { id: string; paths: string[]; max_tokens?: number }) => {
+    const files = paths.map((f) => resolvePath(f));
+    const missing = files.filter((f) => !existsSync(f));
+    if (missing.length) throw new Error(`File not found: ${missing.join(', ')}`);
+    const h = await session.handle(id);
+    const page = await session.act(async (p) => {
+      const isInput = await h.evaluate((el) => el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'file');
+      if (isInput) { await h.setInputFiles(files); return; }
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }), h.click()]);
+      await chooser.setFiles(files);
+    });
+    return diffAfter(page, max_tokens, `Uploaded ${files.length} file(s).`);
+  }));
+
   // ---- tabs ---------------------------------------------------------------------
 
   server.registerTool('tabs', {
@@ -280,11 +328,10 @@ export function createServer(opts: ServerOptions) {
       const p = await session.switchTab(index);
       return fullView(p, max_tokens);
     }
-    const p = await session.newTab();
+    await session.newTab();
     if (url) {
-      await p.goto(/^[a-z]+:/i.test(url) ? url : `https://${url}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await session.settle(p);
-      return fullView(p, max_tokens);
+      const { page: p, pdf } = await session.open(/^[a-z]+:/i.test(url) ? url : `https://${url}`);
+      return pdf ? pdfSummary(pdf) : fullView(p, max_tokens);
     }
     return session.tabs();
   }));

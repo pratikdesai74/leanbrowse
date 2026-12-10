@@ -84,7 +84,20 @@ export function extractContent(args: ExtractArgs): ExtractResult {
       if (!['href', 'alt', 'colspan', 'rowspan'].includes(a.name)) copy.removeAttribute(a.name);
     }
     if (el.tagName === 'A') copy.setAttribute('href', (el as HTMLAnchorElement).href);
-    for (const child of Array.from(el.childNodes)) {
+    // Web components: render the shadow tree, with each <slot> replaced by the
+    // light-DOM nodes assigned to it (what the user actually sees).
+    const sr = (el as any).shadowRoot as ShadowRoot | null;
+    const kids: Node[] = [];
+    const pushKids = (nodes: NodeListOf<ChildNode> | Node[]) => {
+      for (const n of Array.from(nodes)) {
+        if (n.nodeType === Node.ELEMENT_NODE && (n as Element).tagName === 'SLOT') {
+          const assigned = (n as HTMLSlotElement).assignedNodes({ flatten: true });
+          pushKids(assigned.length ? assigned : Array.from(n.childNodes));
+        } else kids.push(n);
+      }
+    };
+    pushKids(sr ? sr.childNodes : el.childNodes);
+    for (const child of kids) {
       const c = cloneClean(child);
       if (c) copy.appendChild(c);
     }

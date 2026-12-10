@@ -12,7 +12,8 @@ export async function serveFixtures(): Promise<{ url: string; server: Server }> 
     if (path.startsWith('/p/')) path = '/p.html';
     try {
       const body = await readFile(join(dir, path.replace(/\.\./g, '')));
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body);
+      const type = path.endsWith('.pdf') ? 'application/pdf' : 'text/html; charset=utf-8';
+      res.writeHead(200, { 'content-type': type }).end(body);
     } catch {
       res.writeHead(404, { 'content-type': 'text/html' }).end('<title>Not found</title><h1>Not found</h1>');
     }
