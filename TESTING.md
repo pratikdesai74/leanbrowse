@@ -47,9 +47,15 @@ page (`test/fixtures/shop.html`) and check that:
 - ids survive a re-render and a re-sort,
 - `fill_form` fills and submits in one call,
 - `read` returns clean Markdown, sections, search results and pages,
-- navigation, stale ids, screenshots and `stats` behave.
+- navigation, stale ids, screenshots and `stats` behave,
+- going back to a page seen earlier returns only the changes, with the same ids,
+- iframes (cross-origin), shadow DOM, uploads, `wait_for` and PDFs work,
+- secrets are filled but never shown, and refused on other domains,
+- a "Pay" button needs confirmation, injection text is flagged, blocked domains are blocked,
+- site notes, saved sessions and the trace file work,
+- HTTP mode runs isolated sessions in parallel and checks the API key.
 
-All 13 should print `ok`. CI runs them on every pull request.
+All 33 should print `ok`. CI runs them on every pull request.
 
 ## 2. Token benchmark against other browsers
 
@@ -69,9 +75,9 @@ Browsers compared today:
 | `pw` | [Playwright MCP](https://github.com/microsoft/playwright-mcp) | dev dependency `@playwright/mcp` |
 | `cdt` | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) | dev dependency `chrome-devtools-mcp` |
 
-For every site, each browser does the same five tasks: open the page, open
+For every site, each browser does the same six tasks: open the page, open
 and read its text, look at it again, click a named link or button and see
-the result, and search (when the site has a search box). The benchmark counts
+the result, go back to the page, and search (when the site has a search box). The benchmark counts
 the tokens in **everything each server returns**, using the o200k_base
 tokenizer. Exact counts differ by model, but the ratios between browsers do not.
 

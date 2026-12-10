@@ -37,20 +37,25 @@ export interface RawSnapshot {
   texts: string[];
   /** True when the element cap was hit and the page has more controls. */
   capped: boolean;
+  /** Fingerprint → id map and next id counter (main frame only), used to keep ids across visits. */
+  fps?: [string, string][];
+  next?: number;
   scrollY: number;
   pageHeight: number;
   viewportHeight: number;
 }
 
-export function collectSnapshot(): RawSnapshot {
+export function collectSnapshot(args?: { prefix?: string; seed?: { fps: [string, string][]; next: number }; withFps?: boolean }): RawSnapshot {
+  const prefix = args?.prefix ?? '';
   const w = window as any;
   if (!w.__lb) {
+    // A seed from an earlier visit to the same URL lets controls keep their old ids.
     w.__lb = {
       docId: Math.random().toString(36).slice(2, 10),
-      next: 1,
+      next: args?.seed?.next ?? 1,
       ids: new WeakMap<Element, string>(),
       byId: new Map<string, WeakRef<Element>>(),
-      byFp: new Map<string, string>(),
+      byFp: new Map<string, string>(args?.seed?.fps ?? []),
     };
   }
   const lb = w.__lb;
@@ -72,6 +77,18 @@ export function collectSnapshot(): RawSnapshot {
     return t.length > max ? t.slice(0, max - 1) + '…' : t;
   };
 
+  /** Element.closest that continues past shadow-root boundaries to the host. */
+  const closestDeep = (start: Element, sel: string): Element | null => {
+    let el: Element | null = start;
+    while (el) {
+      const c = el.closest(sel);
+      if (c) return c;
+      const root = el.getRootNode();
+      el = root instanceof ShadowRoot ? root.host : null;
+    }
+    return null;
+  };
+
   const isVisible = (el: Element): boolean => {
     const anyEl = el as any;
     if (typeof anyEl.checkVisibility === 'function') {
@@ -83,7 +100,7 @@ export function collectSnapshot(): RawSnapshot {
       const tag = el.tagName;
       if (!(tag === 'INPUT' && /checkbox|radio/.test((el as HTMLInputElement).type))) return false;
     }
-    if (el.closest('[aria-hidden=true],[inert]')) return false;
+    if (closestDeep(el, '[aria-hidden=true],[inert]')) return false;
     return true;
   };
 
@@ -181,7 +198,7 @@ export function collectSnapshot(): RawSnapshot {
   };
 
   const landmarkOf = (el: Element): string => {
-    const lm = el.closest(
+    const lm = closestDeep(el, 
       'dialog,[role=dialog],[role=alertdialog],nav,[role=navigation],header,[role=banner],footer,' +
       '[role=contentinfo],aside,[role=complementary],[role=search],main,[role=main],form,[role=form]',
     );
@@ -225,14 +242,36 @@ export function collectSnapshot(): RawSnapshot {
     return s;
   };
 
+  /**
+   * querySelectorAll that also looks inside open shadow roots, in document order.
+   * Falls back to the fast native call when the page has no shadow roots.
+   */
+  const deepQueryAll = (selector: string): Element[] => {
+    const hasShadow = Array.from(document.querySelectorAll('*')).some((e) => (e as any).shadowRoot);
+    if (!hasShadow) return Array.from(document.querySelectorAll(selector));
+    const out: Element[] = [];
+    const walk = (root: Document | ShadowRoot) => {
+      const tw = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      let n = tw.nextNode() as Element | null;
+      while (n) {
+        if (n.matches(selector)) out.push(n);
+        const sr = (n as any).shadowRoot as ShadowRoot | null;
+        if (sr) walk(sr);
+        n = tw.nextNode() as Element | null;
+      }
+    };
+    walk(document);
+    return out;
+  };
+
   const vh = window.innerHeight;
   const elements: RawElement[] = [];
   let capped = false;
   const seenFp = new Map<string, number>();
   let section = '';
   let sectionLandmark = '';
-  const nodes = document.querySelectorAll(`${HEADING},${INTERACTIVE}`);
-  for (const el of Array.from(nodes)) {
+  const nodes = deepQueryAll(`${HEADING},${INTERACTIVE}`);
+  for (const el of nodes) {
     if (el.matches(HEADING)) {
       if (isVisible(el)) { section = clean(textOf(el).replace(/\s*[#¶§🔗]\s*$/u, ''), 50); sectionLandmark = landmarkOf(el); }
       continue;
@@ -267,7 +306,7 @@ export function collectSnapshot(): RawSnapshot {
       const prev = lb.byFp.get(fp);
       const prevEl = prev ? lb.byId.get(prev)?.deref() : undefined;
       if (prev && (!prevEl || !prevEl.isConnected)) id = prev;
-      else id = `e${lb.next++}`;
+      else id = `${prefix}e${lb.next++}`;
       lb.ids.set(el, id);
     }
     lb.byId.set(id, new WeakRef(el));
@@ -303,10 +342,10 @@ export function collectSnapshot(): RawSnapshot {
   // Visible text blocks, used for "what text appeared" in diffs.
   const texts: string[] = [];
   const seenText = new Set<string>();
-  const blocks = document.querySelectorAll(
+  const blocks = deepQueryAll(
     'p,li,h1,h2,h3,h4,h5,h6,td,th,dd,dt,pre,blockquote,figcaption,label,[role=alert],[role=status],[aria-live]',
   );
-  for (const b of Array.from(blocks)) {
+  for (const b of blocks) {
     if (texts.length >= 1500) break;
     if (!isVisible(b)) continue;
     const t = clean(textOf(b), 200);
@@ -316,6 +355,7 @@ export function collectSnapshot(): RawSnapshot {
   }
 
   return {
+    ...(args?.withFps ? { fps: Array.from(lb.byFp.entries()) as [string, string][], next: lb.next } : {}),
     docId: lb.docId,
     url: location.href,
     title: document.title,

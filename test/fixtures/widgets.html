@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Widgets — frames, shadow DOM, uploads</title></head>
+<body>
+<main>
+  <h1>Account settings</h1>
+  <section>
+    <h2>Profile photo</h2>
+    <input type="file" id="photo" aria-label="Profile photo" style="display:none">
+    <button id="pick" onclick="document.getElementById('photo').click()">Choose photo</button>
+    <p id="photo-name" role="status"></p>
+  </section>
+  <section>
+    <h2>Plan</h2>
+    <plan-picker></plan-picker>
+    <p id="plan-msg" role="status"></p>
+  </section>
+  <section>
+    <h2>Report</h2>
+    <button id="gen">Generate report</button>
+    <p id="report"></p>
+  </section>
+  <section>
+    <h2>Embedded payment</h2>
+    <iframe id="pay" title="Payment form" width="500" height="200"></iframe>
+  </section>
+</main>
+<script>
+  document.getElementById('photo').addEventListener('change', (e) => {
+    document.getElementById('photo-name').textContent = 'Selected: ' + e.target.files[0].name;
+  });
+  class PlanPicker extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: 'open' });
+      root.innerHTML = `<p>Choose a plan. <slot></slot></p>
+        <button id="basic">Basic plan</button><button id="pro">Pro plan</button>`;
+      root.querySelectorAll('button').forEach((b) => b.onclick = () => {
+        document.getElementById('plan-msg').textContent = 'Plan set to ' + b.textContent;
+      });
+    }
+  }
+  customElements.define('plan-picker', PlanPicker);
+  document.getElementById('gen').onclick = () => setTimeout(() => {
+    document.getElementById('report').textContent = 'Report ready: 42 rows';
+  }, 1500);
+  // Cross-origin frame: served from "localhost" while this page is on 127.0.0.1.
+  document.getElementById('pay').src = location.href.replace('127.0.0.1', 'localhost').replace('widgets.html', 'frame.html');
+</script>
+</body></html>

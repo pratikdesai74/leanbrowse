@@ -79,6 +79,7 @@
    });
  }
  render(false);
+ document.cookie = 'visited=1; path=/';
  document.querySelector('select[name=sort]').onchange = (e)=> render(e.target.selectedIndex>0); // re-render: new nodes
  document.getElementById('accept').onclick=()=>document.getElementById('cookie').remove();
  document.getElementById('reject').onclick=()=>document.getElementById('cookie').remove();

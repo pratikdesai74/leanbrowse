@@ -1,7 +1,7 @@
 {
-  "date": "2026-12-10T16:17:35.022Z",
+  "date": "2026-12-10T18:51:16.529Z",
   "toolDefinitions": {
-    "lean": 2147,
+    "lean": 2230,
     "pw": 4572,
     "cdt": 7849
   },
@@ -44,6 +44,15 @@
     },
     {
       "site": "Local shop fixture",
+      "task": "return to the page",
+      "tokens": {
+        "lean": 42,
+        "pw": 2455,
+        "cdt": 2037
+      }
+    },
+    {
+      "site": "Local shop fixture",
       "task": "search + see result",
       "tokens": {
         "lean": 56,
@@ -57,7 +66,7 @@
       "tokens": {
         "lean": 1076,
         "pw": 8058,
-        "cdt": 7079
+        "cdt": 7032
       }
     },
     {
@@ -66,16 +75,16 @@
       "tokens": {
         "lean": 2057,
         "pw": 8058,
-        "cdt": 7079
+        "cdt": 7032
       }
     },
     {
       "site": "PyPI package page",
       "task": "re-observe",
       "tokens": {
-        "lean": 1076,
-        "pw": 8213,
-        "cdt": 6960
+        "lean": 1124,
+        "pw": 7890,
+        "cdt": 7097
       }
     },
     {
@@ -83,8 +92,17 @@
       "task": "click + see result",
       "tokens": {
         "lean": 433,
-        "pw": 31873,
+        "pw": 31864,
         "cdt": 20174
+      }
+    },
+    {
+      "site": "PyPI package page",
+      "task": "return to the page",
+      "tokens": {
+        "lean": 1154,
+        "pw": 8343,
+        "cdt": 7220
       }
     },
     {
@@ -110,7 +128,7 @@
       "task": "re-observe",
       "tokens": {
         "lean": 900,
-        "pw": 19580,
+        "pw": 19618,
         "cdt": 18069
       }
     },
@@ -118,9 +136,18 @@
       "site": "GitHub repo page",
       "task": "click + see result",
       "tokens": {
-        "lean": 479,
-        "pw": 13745,
-        "cdt": 8475
+        "lean": 528,
+        "pw": 14262,
+        "cdt": 8688
+      }
+    },
+    {
+      "site": "GitHub repo page",
+      "task": "return to the page",
+      "tokens": {
+        "lean": 25,
+        "pw": 19775,
+        "cdt": 18147
       }
     },
     {
@@ -159,6 +186,15 @@
         "cdt": 264238
       },
       "note": "incl. finding the target"
+    },
+    {
+      "site": "Node.js API docs",
+      "task": "return to the page",
+      "tokens": {
+        "lean": 96,
+        "pw": 295731,
+        "cdt": 264269
+      }
     }
   ]
 }

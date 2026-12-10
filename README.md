@@ -2,18 +2,26 @@
 
 **A browser for AI agents that spends tokens like they cost money.**
 
-leanbrowse is an [MCP](https://modelcontextprotocol.io) server that gives an
-agent a real Chrome browser, but shows it pages in a compact form built for
-models instead of humans. It sends a short list of the controls on the page,
-sends only what changed after each action, and returns page text as clean
-Markdown on request. Each call can be given a token budget, and the browser
-decides what to keep within it.
+leanbrowse is an [MCP](https://modelcontextprotocol.io) server (and HTTP API)
+that gives an agent a real Chrome browser, but shows it pages in a compact form
+built for models instead of humans. It sends a short list of the controls on
+the page, sends only what changed after each action, and returns page text as
+clean Markdown on request. Each call can be given a token budget, and the
+browser decides what to keep within it.
 
-On the pages we tested, each task used **54–100% fewer tokens** than with
-Playwright MCP or Chrome DevTools MCP, and about 90% fewer overall even
-without the largest page ([benchmark](#benchmark)).
+It also covers the rest of what an agent needs to work on the real web:
+iframes, shadow DOM, PDFs, uploads and downloads, a vault for passwords the
+model never sees, confirmation before payments and deletes, prompt-injection
+warnings, notes that it keeps per site, saved logins, token traces, and
+parallel sessions over HTTP.
 
-> Status: early MVP (v0.1). The project name is a working title.
+On the pages we tested, leanbrowse used **92% fewer tokens than Playwright MCP
+and 91% fewer than Chrome DevTools MCP**, leaving out one huge documentation
+page where it was 99% fewer ([benchmark](#benchmark)).
+
+```sh
+claude mcp add leanbrowse -- npx -y leanbrowse
+```
 
 ## Why
 
@@ -22,7 +30,7 @@ accessibility tree after every step. A documentation page can be 300,000
 tokens as a tree; a product page is 8,000–30,000. An agent that clicks ten
 times pays for the whole page ten times.
 
-leanbrowse is built around five ideas:
+leanbrowse is built around six ideas:
 
 | Idea | What it means |
 |---|---|
@@ -31,6 +39,18 @@ leanbrowse is built around five ideas:
 | **Diffs after actions** | `click`, `type`, `fill_form` and other actions return only what changed: `~ e12 link "Cart (1)"`, `+ e40 button "Checkout"`, `> Item added to cart`. A full view is sent only after a navigation or when most of the page changed. |
 | **Read on request** | `read` returns the main content as Markdown, without navigation, footers, ads or cookie banners. Long pages are paged, with an outline, and you can jump to a `section` or `query` for matching paragraphs. |
 | **Token budgets** | Every tool takes `max_tokens`. Views keep what matters most first (open dialogs, what's on screen, the main content and form fields) and say what they left out: `… not shown: 12 in [nav "Footer"]`. |
+| **Cheap revisits** | Going back to a page seen earlier returns only what changed since, with the same ids, often in under 100 tokens. |
+
+## Features
+
+| Area | What you get |
+|---|---|
+| **Reading pages** | Compact control view, diffs, Markdown `read` with sections, search and paging. Same- and cross-origin **iframes** (ids like `f2e5`) and **shadow DOM** web components. **PDFs** open as text documents. |
+| **Acting** | `click`, `type`, `select`, `fill_form` (many fields in one call), `press`, `hover`, `scroll`, `wait_for` (text appears or disappears), `upload` (file inputs and file pickers), tabs. New tabs and downloads are followed and reported. Native alerts are handled for you. |
+| **Safety** | **Secrets vault:** the agent writes `{{secret:github_password}}`, leanbrowse fills the value, and every response is scrubbed, so the model never sees it. Secrets can be locked to domains. **Confirmation:** clicks that look like payments, sends or deletes need the user's OK, asked through MCP elicitation when the client supports it. **Prompt injection:** page text that tries to instruct the agent is flagged. **Domain allow and block lists.** |
+| **Memory** | **Site notes:** the agent saves notes per site ("search is e5; results need a wait"), and they're shown next time it arrives, so repeat tasks skip the exploring. **Saved sessions:** keep logins by name. |
+| **Observability** | `stats` per session; `--trace` writes one JSON line per call (tool, args, URL, tokens, time); `leanbrowse report trace.jsonl` summarizes it. |
+| **Scale** | `--port` serves MCP over Streamable HTTP and a JSON API. Every session gets its own isolated browser context on one shared Chrome. API keys, idle timeouts and a session cap are built in. A Python client is included. |
 
 ## Example
 
@@ -77,17 +97,10 @@ Waterproof membranes keep out puddles but trap heat. In warm climates, choose me
 
 Requires Node.js 20+ and Google Chrome (or any Chromium; see options).
 
-Once it's published to npm, `npx leanbrowse` will be all you need. Until then:
-
-```sh
-git clone https://github.com/pratikdesai74/leanbrowse && cd leanbrowse
-npm install && npm run build
-```
-
 ### Use with Claude Code
 
 ```sh
-claude mcp add leanbrowse -- node /path/to/leanbrowse/dist/src/index.js
+claude mcp add leanbrowse -- npx -y leanbrowse
 ```
 
 ### Use with Claude Desktop, Cursor and other MCP clients
@@ -96,11 +109,53 @@ claude mcp add leanbrowse -- node /path/to/leanbrowse/dist/src/index.js
 {
   "mcpServers": {
     "leanbrowse": {
-      "command": "node",
-      "args": ["/path/to/leanbrowse/dist/src/index.js"]
+      "command": "npx",
+      "args": ["-y", "leanbrowse"]
     }
   }
 }
+```
+
+### From source
+
+```sh
+git clone https://github.com/pratikdesai74/leanbrowse && cd leanbrowse
+npm install && npm run build
+claude mcp add leanbrowse -- node "$(pwd)/dist/src/index.js"
+```
+
+### Passwords and other secrets
+
+Put them in a JSON file (or `LEANBROWSE_SECRET_<NAME>` environment variables)
+and start with `--secrets`:
+
+```json
+{ "github_password": { "value": "…", "domains": ["github.com"] } }
+```
+
+```sh
+claude mcp add leanbrowse -- npx -y leanbrowse --secrets ~/.leanbrowse/secrets.json
+```
+
+The agent types `{{secret:github_password}}`. The value is filled in the browser,
+removed from every response and trace, and refused on any other domain.
+
+### HTTP mode and the Python client
+
+```sh
+npx leanbrowse --port 8931            # MCP at http://127.0.0.1:8931/mcp, JSON API at /api/sessions
+```
+
+```python
+from leanbrowse_client import LeanBrowse        # clients/python/leanbrowse_client.py
+with LeanBrowse("http://127.0.0.1:8931") as b:
+    print(b.navigate(url="https://pypi.org/project/requests/"))
+    print(b.read(section="Installation"), b.last_tokens)
+```
+
+```sh
+curl -X POST localhost:8931/api/sessions                                   # → {"id": "…"}
+curl -X POST localhost:8931/api/sessions/<id>/navigate -d '{"url":"pypi.org"}'
 ```
 
 ### Options
@@ -116,24 +171,40 @@ claude mcp add leanbrowse -- node /path/to/leanbrowse/dist/src/index.js
 | `--view-budget <n>` | `1500` | Default `max_tokens` for full views. |
 | `--action-budget <n>` | `600` | Default `max_tokens` for action results. |
 | `--read-budget <n>` | `2000` | Default `max_tokens` for `read`. |
+| `--secrets <file>` | | Secrets usable as `{{secret:name}}`. |
+| `--confirm <mode>` | `risky` | `risky`: payments, sends and deletes need approval. `never`: no checks. |
+| `--allow-domains <list>` | | Only these domains (comma-separated). |
+| `--block-domains <list>` | | Never these domains. |
+| `--data-dir <dir>` | `~/.leanbrowse` | Site notes and saved sessions. |
+| `--no-memory` | | Don't keep or show site notes. |
+| `--storage-state <file>` | | Start with saved cookies and local storage. |
+| `--trace <file>` | | Append one JSON line per tool call. Add `--trace-output` to include outputs (redacted). |
+| `--port <n>` | | HTTP mode. `--host`, `--api-key`, `--max-sessions`, `--idle-minutes` go with it. Any host other than localhost requires `--api-key`. |
 
 ## Tools
 
+18 tools, 2,230 tokens of definitions in total (Playwright MCP: 4,572; Chrome DevTools MCP: 7,849).
+
 | Tool | Returns |
 |---|---|
-| `navigate(url)` | Compact view of the new page. |
+| `navigate(url, fresh?)` | Compact view of the page, or only the changes if it was seen earlier. `url` can also be `back`, `forward` or `reload`. PDFs return a summary. |
 | `snapshot(scope?, filter?)` | Compact view. `scope` narrows it to a region or heading (`"footer"`, `"Pricing"`); `filter` keeps only controls whose name contains the given words. |
-| `read(section?, query?, page?, scope?, links?, full?)` | Page text as Markdown. Link URLs are left out unless `links=true`. |
-| `click(id)`, `hover(id)` | What changed. |
-| `type(id, text, submit?)` | What changed. |
+| `read(section?, query?, page?, scope?, links?, full?)` | Page (or PDF) text as Markdown. Link URLs are left out unless `links=true`. |
+| `click(id, confirm?)`, `hover(id)` | What changed. |
+| `type(id, text, submit?)` | What changed. `text` may contain `{{secret:name}}`. |
 | `select(id, values)` | What changed. |
-| `fill_form(fields, submit_id?)` | Fills several fields (text, selects, checkboxes) in one call. What changed. |
-| `press(key, id?)`, `scroll(direction?, id?)`, `back()` | What changed. |
-| `tabs(action, index?, url?)` | List, open, switch or close tabs. Tabs opened by the page are followed automatically. |
+| `fill_form(fields, submit_id?, confirm?)` | Fills several fields (text, selects, checkboxes, secrets) in one call. What changed. |
+| `press(key, id?)`, `scroll(direction?, id?)` | What changed. |
+| `wait_for(text?, gone?, seconds?)` | What changed once the text appears or disappears. |
+| `upload(id, paths)` | What changed. Works with file inputs and buttons that open a file picker. |
+| `tabs(action, index?, url?)` | List, open, switch or close tabs. |
 | `screenshot(id?, width?)` | Small JPEG. Only for visual questions. |
+| `secrets()` | Names of usable secrets (never values). |
+| `notes(add?, forget?, site?, all?)` | Site notes: save, list or delete. |
+| `session(action, name)` | Save or load cookies and local storage. |
 | `stats()` | Tokens used so far, per tool. |
 
-Every tool accepts `max_tokens`.
+Every tool that returns a page accepts `max_tokens`.
 
 ## Benchmark
 
@@ -149,18 +220,18 @@ Results from 2026-12-10 (full table in [bench/RESULTS.md](bench/RESULTS.md)):
 
 | Site | Task | leanbrowse | Playwright MCP | Chrome DevTools MCP |
 |---|---|---:|---:|---:|
-| PyPI package page | open page | 1,076 | 8,058 | 7,079 |
-| PyPI package page | click a tab + see result | 433 | 31,873 | 20,174 |
+| PyPI package page | open page | 1,076 | 8,058 | 7,032 |
+| PyPI package page | click a tab + see result | 433 | 31,864 | 20,174 |
 | GitHub repo page | open page | 900 | 19,777 | 18,147 |
 | GitHub repo page | open + read text | 2,833 | 19,777 | 18,147 |
-| GitHub repo page | click + see result | 479 | 13,745 | 8,475 |
+| GitHub repo page | click + see result | 528 | 14,262 | 8,688 |
+| GitHub repo page | return to the page | 25 | 19,775 | 18,147 |
 | Node.js API docs | open page | 975 | 295,731 | 264,269 |
 | Local shop fixture | click "Add to cart" + see result | 22 | 2,251 | 2,030 |
-| Local shop fixture | search + see result | 56 | 250 | 122 |
-| **All 17 tasks** | | **16,592** | **1,321,057** | **1,169,417** |
-| **Without Node.js docs** (13 tasks) | | **11,615** | **138,245** (−92%) | **112,415** (−90%) |
+| **All 21 tasks** | | **18,006** | **1,647,584** | **1,461,346** |
+| **Without Node.js docs** (16 tasks) | | **12,933** | **169,041** (−92%) | **140,075** (−91%) |
 
-Tool definitions, which are sent with every model request, are 2,147 tokens for
+Tool definitions are sent with every model request. They cost 2,230 tokens for
 leanbrowse, 4,572 for Playwright MCP and 7,849 for Chrome DevTools MCP.
 
 **How to read these numbers:**
@@ -183,15 +254,19 @@ leanbrowse, 4,572 for Playwright MCP and 7,849 for Chrome DevTools MCP.
 
 ```
 src/
-  index.ts        CLI entry: parses flags, starts the MCP server on stdio
-  server.ts       MCP tools; wraps every call with error handling and token stats
-  session.ts      Browser, tabs, dialogs, actions and waiting for the page to settle
+  index.ts        CLI entry: flags, stdio or HTTP mode, `report` subcommand
+  server.ts       MCP tools; wraps every call with redaction, injection checks, stats, tracing
+  http.ts         HTTP mode: MCP over Streamable HTTP + JSON API, isolated sessions
+  safety.ts       Secrets vault, risky-action detection, injection patterns, domain policy
+  memory.ts       Site notes, trace writer and report
+  session.ts      Browser, tabs, frames, dialogs, downloads, PDFs, revisit cache, settling
   view.ts         Compact view rendering, priority-based budget fitting, diffs
   markdown.ts     HTML → Markdown, sections, search, pagination, outline
   tokens.ts       Token counting (o200k_base)
   dom/collect.ts  Runs in the page: finds controls, names, states, regions, stable ids
   dom/extract.ts  Runs in the page: picks main content, strips boilerplate
-test/             Smoke test (MCP client against local fixture pages)
+test/             Smoke tests (30 steps) and HTTP-mode tests against local fixture pages
+clients/python/   Standard-library Python client for the HTTP API
 bench/            Token benchmark: browser adapters, sites, results
 ```
 
@@ -211,24 +286,24 @@ bench/            Token benchmark: browser adapters, sites, results
 
 ## Roadmap
 
-Planned, in rough order:
+Done in v0.2: iframes and shadow DOM, PDFs, uploads and downloads, `wait_for`,
+secrets vault, confirmation for risky actions, prompt-injection warnings,
+domain lists, site notes, cheap revisits, saved sessions, traces, HTTP mode
+with parallel sessions, Python client, a second comparison browser.
 
-- [ ] iframes and shadow DOM
-- [ ] Site memory: cache page structure and "recipes" so repeat visits cost almost nothing
-- [ ] Secrets vault: fill passwords without the model ever seeing them
-- [ ] Confirmation hooks for purchases, sends and deletes
-- [ ] Prompt-injection hardening: mark page text as untrusted
-- [ ] Replayable traces with per-step token counts
-- [ ] Plain HTTP API alongside MCP, and parallel sessions
-- [ ] Python client
-- [ ] Publish to npm
+Next:
+
+- [ ] Agent-level benchmark: task success rate and total tokens per task, run in CI
 - [ ] More browsers in the benchmark (Browser Use, Stagehand, Steel)
-- [ ] Agent-level benchmark: task success rate and total tokens per task
+- [ ] Learned site recipes: replay a successful action sequence without the model
+- [ ] Closed shadow roots and canvas apps (via the accessibility tree)
+- [ ] CAPTCHA and 2FA hand-off to the human
+- [ ] Python package on PyPI
 
 ## Testing
 
 ```sh
-npm test               # end-to-end tests against local fixture pages
+npm test               # 33 end-to-end tests (stdio and HTTP) against local fixture pages
 npm run bench          # token benchmark vs Playwright MCP and Chrome DevTools MCP
 npm run bench:offline  # the same, on the local fixture only (no network)
 ```

@@ -63,26 +63,29 @@ export class LeanAdapter implements BrowserAdapter {
   id = 'lean';
   name = 'leanbrowse';
   private mcp!: McpHandle;
+  /** What the agent has seen so far: on a revisit leanbrowse sends only changes, so ids come from earlier views. */
+  private seenViews: string[] = [];
+  private remember(s: Seen) { this.seenViews.push(s.text); if (this.seenViews.length > 20) this.seenViews.shift(); return s; }
   async start({ exe, proxy }: { exe?: string; proxy?: string }) {
-    const a = ['dist/src/index.js'];
+    const a = ['dist/src/index.js', '--no-memory'];
     if (exe) a.push('--executable-path', exe);
     if (proxy) a.push('--proxy', proxy);
     this.mcp = await connect(process.execPath, a);
   }
   stop() { return this.mcp.close(); }
   async toolDefTokens() { return countTokens(JSON.stringify(await this.mcp.tools())); }
-  async open(url: string) { return seen(await this.mcp.call('navigate', { url })); }
+  async open(url: string) { return this.remember(seen(await this.mcp.call('navigate', { url }))); }
   async read() { return seen(await this.mcp.call('read')); }
-  async observe() { return seen(await this.mcp.call('snapshot')); }
+  async observe() { return this.remember(seen(await this.mcp.call('snapshot'))); }
   async find(view: string, name: RegExp, roles: RegExp, hint?: string) {
     const scan = (v: string) => {
       for (const line of v.split('\n')) {
-        const m = /^[+~]? ?(e\d+) (\S+) "([^"]*)"/.exec(line);
+        const m = /^[+~]? ?((?:f\d+)?e\d+) (\S+) "([^"]*)"/.exec(line);
         if (m && roles.test(m[2]) && name.test(m[3])) return { ref: m[1], label: m[3] };
       }
       return undefined;
     };
-    const direct = scan(view);
+    const direct = scan(view) ?? [...this.seenViews].reverse().map(scan).find(Boolean);
     if (direct) return { target: direct, cost: 0 };
     // Not in the budgeted first view: ask for it, as an agent would, and count it.
     const words = hint ?? name.source.replace(/[\^$\\()[\]|.*+?]/g, ' ').trim().split(/\s+/)[0];

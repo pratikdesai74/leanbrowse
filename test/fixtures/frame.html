@@ -1,0 +1,8 @@
+<!doctype html><html><head><title>Payment</title></head><body>
+<form onsubmit="event.preventDefault(); document.getElementById('ok').textContent='Payment authorized';">
+  <label>Card number <input id="card" autocomplete="cc-number"></label>
+  <button>Pay $20</button>
+  <p id="ok" role="status"></p>
+</form>
+<p>Payments are processed securely.</p>
+</body></html>

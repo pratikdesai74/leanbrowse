@@ -1,13 +1,13 @@
 {
   "name": "leanbrowse",
-  "version": "0.1.0",
-  "description": "A token-efficient browser for AI agents, served over MCP.",
+  "version": "0.2.0",
+  "description": "A token-efficient browser for AI agents: compact views, diffs, Markdown reading, budgets, secrets, memory. MCP and HTTP.",
   "main": "dist/src/index.js",
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "npm run build && node dist/test/smoke.js",
+    "prepublishOnly": "npm run build && node dist/test/smoke.js && node dist/test/http.js",
     "start": "node dist/src/index.js",
-    "test": "npm run build && node dist/test/smoke.js",
+    "test": "npm run build && node dist/test/smoke.js && node dist/test/http.js",
     "test:verbose": "npm run build && node dist/test/smoke.js -v",
     "bench": "npm run build && node dist/bench/run.js",
     "bench:offline": "npm run build && node dist/bench/run.js --fixture"
@@ -26,6 +26,7 @@
     "js-tiktoken": "^1.0.21",
     "playwright-core": "^1.65.2",
     "turndown": "^7.2.5",
+    "unpdf": "^3.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
