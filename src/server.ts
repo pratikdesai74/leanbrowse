@@ -7,6 +7,9 @@ import { BrowserSession, type SessionOptions, type TextDocument } from './sessio
 import { renderDiff, renderView } from './view.js';
 import { outline, paginate, pickSection, searchBlocks } from './markdown.js';
 import { countTokens } from './tokens.js';
+import { SiteMemory, Tracer, defaultDataDir, hostOf } from './memory.js';
+import { join } from 'node:path';
+import { existsSync as exists, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { DomainPolicy, SecretVault, injectionWarning, riskOf, type ConfirmMode } from './safety.js';
 
 export interface ServerOptions extends SessionOptions {
@@ -22,6 +25,14 @@ export interface ServerOptions extends SessionOptions {
   confirm?: ConfirmMode;
   allowDomains?: string[];
   blockDomains?: string[];
+  /** Where site notes and saved sessions live (default ~/.leanbrowse). */
+  dataDir?: string;
+  /** Turn site memory off. */
+  noMemory?: boolean;
+  /** JSONL file to append one line per tool call to. */
+  traceFile?: string;
+  /** Include tool outputs (already redacted) in the trace. */
+  traceOutput?: boolean;
 }
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
@@ -34,6 +45,10 @@ const elementId = z.string().regex(/^(f\d+)?e\d+$/).describe('Element id from a 
 
 export function createServer(opts: ServerOptions) {
   const vault = new SecretVault(opts.secretsFile);
+  const dataDir = opts.dataDir ?? defaultDataDir();
+  const memory = new SiteMemory(dataDir, !opts.noMemory);
+  const tracer = new Tracer(opts.traceFile, opts.traceOutput);
+  const withNotes = (text: string, notes: string) => (notes ? `${text}\n${notes}` : text);
   const policy = new DomainPolicy(opts.allowDomains, opts.blockDomains);
   const session = new BrowserSession({ ...opts, domainPolicy: policy });
   const server = new McpServer({ name: 'leanbrowse', version: '0.1.0' });
@@ -64,6 +79,15 @@ export function createServer(opts: ServerOptions) {
       });
       const tokens = content.reduce((n, c) => n + (c.type === 'text' ? countTokens(c.text) : 0), 0);
       stats.push({ tool: name, tokens, ms: Date.now() - t0 });
+      if (tracer.on) {
+        let url: string | undefined;
+        try { url = (await session.page()).url(); } catch { /* browser gone */ }
+        tracer.write({
+          ts: new Date(t0).toISOString(), tool: name, args, url, tokens, ms: Date.now() - t0,
+          ...(isError ? { error: true } : {}),
+          output: content.map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n'),
+        });
+      }
       return { content, isError };
     };
 
@@ -97,13 +121,27 @@ export function createServer(opts: ServerOptions) {
     return `Not done: "${label}" looks like a ${kind} action. Ask the user to approve it, then call again with confirm=true.`;
   };
 
-  /** After an action: diff against the last view and remember the new state. */
+  /**
+   * After an action: diff against the last view and remember the new state.
+   * If the action landed on a page already seen this session (back, or a link
+   * to a page visited before), diff against that earlier view instead of
+   * sending the whole page again.
+   */
   const diffAfter = async (page: Page, maxTokens: number | undefined, note = '') => {
     const prev = session.previous(page);
+    const earlier = session.visited(page.url());
     const next = await session.snapshot(page);
     session.remember(page, next);
-    return renderDiff(prev, next, maxTokens ?? opts.actionBudget, note).text;
+    const budgetFor = maxTokens ?? opts.actionBudget;
+    if (prev && earlier && earlier.docId !== next.docId && prev.docId !== next.docId) {
+      const r = renderDiff(earlier, next, Math.max(budgetFor, opts.viewBudget), revisitNote(next.url, note), { revisit: true });
+      return r.text;
+    }
+    return renderDiff(prev, next, budgetFor, note).text;
   };
+
+  const revisitNote = (url: string, note = '') =>
+    `${note ? `${note}\n` : ''}Back on ${url} (seen earlier; same ids). Changes since then:`;
 
   const pdfSummary = (pdf: TextDocument) => {
     const tokens = countTokens(pdf.pages.join('\n'));
@@ -120,15 +158,28 @@ export function createServer(opts: ServerOptions) {
   // ---- navigation ------------------------------------------------------------
 
   server.registerTool('navigate', {
-    description: 'Open a URL in the current tab. Returns a compact view: one line per interactive element with a stable id (e.g. e12), grouped by page region. Use read() for page text.',
-    inputSchema: { url: z.string().describe('Absolute URL, or a bare domain.'), max_tokens: budget },
-  }, tool('navigate', async ({ url, max_tokens }: { url: string; max_tokens?: number }) => {
+    description: 'Open a URL in the current tab. Returns a compact view: one line per interactive element with a stable id (e.g. e12), grouped by page region. A page already seen this session returns only what changed since (fresh=true for the full view). Your saved notes for the site are shown on arrival. Use read() for page text.',
+    inputSchema: {
+      url: z.string().describe('Absolute URL, or a bare domain.'),
+      fresh: z.boolean().optional().describe('Always return the full view, even for a page already seen this session.'),
+      max_tokens: budget,
+    },
+  }, tool('navigate', async ({ url, fresh, max_tokens }: { url: string; fresh?: boolean; max_tokens?: number }) => {
     const target = /^[a-z]+:/i.test(url) ? url : `https://${url}`;
     const why = policy.check(target);
     if (why) throw new Error(`Navigation blocked: ${why}`);
+    const fromHost = hostOf((await session.page()).url());
     const { page, pdf } = await session.open(target);
     if (pdf) return pdfSummary(pdf);
-    return fullView(page, max_tokens);
+    const notes = memory.notesFor(page.url(), fromHost);
+    const earlier = fresh ? undefined : session.visited(page.url());
+    if (earlier) {
+      const next = await session.snapshot(page);
+      session.remember(page, next);
+      const r = renderDiff(earlier, next, max_tokens ?? opts.viewBudget, revisitNote(page.url()), { revisit: true });
+      return withNotes(r.text, notes);
+    }
+    return withNotes(await fullView(page, max_tokens), notes);
   }));
 
   server.registerTool('back', {
@@ -402,6 +453,58 @@ export function createServer(opts: ServerOptions) {
   }, tool('secrets', async () => {
     const names = vault.names();
     return names.length ? `Secrets: ${names.join(', ')}` : 'No secrets configured. The user can add them with --secrets <file.json> or LEANBROWSE_SECRET_<NAME> environment variables.';
+  }));
+
+  // ---- memory and sessions ------------------------------------------------------------
+
+  server.registerTool('remember', {
+    description: 'Save a short note about the current site for future visits (where things are, what worked, quirks), e.g. "search is e5; results need wait_for \'results\'". Notes are shown when you next arrive on the site.',
+    inputSchema: { note: z.string().min(3).max(300) },
+  }, tool('remember', async ({ note }: { note: string }) => {
+    const url = (await session.page()).url();
+    const n = memory.add(url, vault.redact(note));
+    return `Saved note ${n} for ${hostOf(url)}.`;
+  }));
+
+  server.registerTool('notes', {
+    description: 'List saved site notes (for one site, or all), or delete one with forget=<number>.',
+    inputSchema: { site: z.string().optional().describe('Domain, e.g. "github.com". Default: the current site.'), all: z.boolean().optional(), forget: z.number().int().min(1).optional() },
+  }, tool('notes', async ({ site, all, forget }: { site?: string; all?: boolean; forget?: number }) => {
+    const host = site?.replace(/^www\./, '') ?? hostOf((await session.page()).url());
+    if (forget) { memory.remove(host, forget); return `Deleted note ${forget} for ${host}.\n${memory.list(host)}`; }
+    return memory.list(all ? undefined : host || undefined);
+  }));
+
+  const sessionFile = (name: string) => {
+    if (!/^[\w.-]{1,64}$/.test(name)) throw new Error('Session names may use letters, digits, ".", "-" and "_".');
+    return join(dataDir, 'sessions', `${name}.json`);
+  };
+
+  server.registerTool('save_session', {
+    description: 'Save cookies and local storage (logins) under a name, to restore later with load_session. Saved on this machine only; never shown to you.',
+    inputSchema: { name: z.string() },
+  }, tool('save_session', async ({ name }: { name: string }) => {
+    const file = sessionFile(name);
+    mkdirSync(join(dataDir, 'sessions'), { recursive: true });
+    const state = await session.storageState();
+    writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
+    return `Saved session "${name}" (${state.cookies.length} cookies, ${state.origins.length} sites with storage).`;
+  }));
+
+  server.registerTool('load_session', {
+    description: 'Restore a session saved with save_session (cookies and local storage), then reload the current page.',
+    inputSchema: { name: z.string(), max_tokens: budget },
+  }, tool('load_session', async ({ name, max_tokens }: { name: string; max_tokens?: number }) => {
+    const file = sessionFile(name);
+    if (!exists(file)) throw new Error(`No saved session "${name}".`);
+    const n = await session.loadStorageState(JSON.parse(readFileSync(file, 'utf8')));
+    const page = await session.page();
+    if (/^https?:/.test(page.url())) {
+      await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await session.settle(page);
+      return `Loaded session "${name}" (${n} cookies) and reloaded.\n${await fullView(page, max_tokens)}`;
+    }
+    return `Loaded session "${name}" (${n} cookies). Navigate to a site to use it.`;
   }));
 
   server.registerTool('stats', {

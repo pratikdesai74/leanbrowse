@@ -37,21 +37,25 @@ export interface RawSnapshot {
   texts: string[];
   /** True when the element cap was hit and the page has more controls. */
   capped: boolean;
+  /** Fingerprint → id map and next id counter (main frame only), used to keep ids across visits. */
+  fps?: [string, string][];
+  next?: number;
   scrollY: number;
   pageHeight: number;
   viewportHeight: number;
 }
 
-export function collectSnapshot(args?: { prefix?: string }): RawSnapshot {
+export function collectSnapshot(args?: { prefix?: string; seed?: { fps: [string, string][]; next: number }; withFps?: boolean }): RawSnapshot {
   const prefix = args?.prefix ?? '';
   const w = window as any;
   if (!w.__lb) {
+    // A seed from an earlier visit to the same URL lets controls keep their old ids.
     w.__lb = {
       docId: Math.random().toString(36).slice(2, 10),
-      next: 1,
+      next: args?.seed?.next ?? 1,
       ids: new WeakMap<Element, string>(),
       byId: new Map<string, WeakRef<Element>>(),
-      byFp: new Map<string, string>(),
+      byFp: new Map<string, string>(args?.seed?.fps ?? []),
     };
   }
   const lb = w.__lb;
@@ -351,6 +355,7 @@ export function collectSnapshot(args?: { prefix?: string }): RawSnapshot {
   }
 
   return {
+    ...(args?.withFps ? { fps: Array.from(lb.byFp.entries()) as [string, string][], next: lb.next } : {}),
     docId: lb.docId,
     url: location.href,
     title: document.title,

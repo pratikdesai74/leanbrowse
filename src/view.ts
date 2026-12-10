@@ -151,9 +151,11 @@ function sameDoc(a: RawSnapshot, b: RawSnapshot): boolean {
  * Describe what changed between two snapshots. Falls back to a full view when
  * the page navigated or most of it changed.
  */
-export function renderDiff(prev: RawSnapshot | undefined, next: RawSnapshot, maxTokens: number, note = ''): DiffResult {
+export function renderDiff(prev: RawSnapshot | undefined, next: RawSnapshot, maxTokens: number, note = '', opts: { revisit?: boolean } = {}): DiffResult {
   const prefix = note ? `${note}\n` : '';
-  if (!prev || !sameDoc(prev, next)) {
+  // A revisit compares against the cached view of the same URL from an earlier visit;
+  // ids were carried over, so the element-level diff is meaningful across documents.
+  if (!prev || (!opts.revisit && !sameDoc(prev, next))) {
     const how = prev ? `Navigated → ${next.url}` : '';
     const view = renderView(next, { maxTokens: maxTokens - countTokens(prefix + how) - 2 });
     return { text: [prefix + how, view].filter(Boolean).join('\n'), full: true };

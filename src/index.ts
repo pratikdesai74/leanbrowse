@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createServer } from './server.js';
+import { traceReport } from './memory.js';
 
 const HELP = `leanbrowse — a token-efficient browser for AI agents (MCP over stdio)
 
@@ -21,6 +22,16 @@ Safety:
   --confirm <mode>         risky (default): payments, sends and deletes need approval; never
   --allow-domains <list>   only allow navigation to these domains (comma-separated)
   --block-domains <list>   never navigate to these domains
+
+Memory and observability:
+  --data-dir <dir>         where site notes and saved sessions live (default ~/.leanbrowse)
+  --no-memory              don't keep or show site notes
+  --storage-state <file>   start with saved cookies/local storage (Playwright storage-state JSON)
+  --trace <file.jsonl>     append one line per tool call (tool, args, url, tokens, time)
+  --trace-output           also record each (redacted) output in the trace
+
+Reports:
+  leanbrowse report <trace.jsonl>   token usage per tool and site, costliest calls
 `;
 
 function arg(name: string): string | undefined {
@@ -28,6 +39,12 @@ function arg(name: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const flag = (name: string) => process.argv.includes(`--${name}`);
+
+if (process.argv[2] === 'report') {
+  if (!process.argv[3]) { process.stderr.write('usage: leanbrowse report <trace.jsonl>\n'); process.exit(1); }
+  process.stdout.write(traceReport(process.argv[3]) + '\n');
+  process.exit(0);
+}
 
 if (flag('help') || flag('h')) {
   process.stdout.write(HELP);
@@ -49,6 +66,11 @@ const { server, session } = createServer({
   confirm: (arg('confirm') as 'risky' | 'never' | undefined) ?? 'risky',
   allowDomains: arg('allow-domains')?.split(',').map((d) => d.trim()).filter(Boolean),
   blockDomains: arg('block-domains')?.split(',').map((d) => d.trim()).filter(Boolean),
+  dataDir: arg('data-dir'),
+  noMemory: flag('no-memory'),
+  storageState: arg('storage-state'),
+  traceFile: arg('trace'),
+  traceOutput: flag('trace-output'),
 });
 
 await server.connect(new StdioServerTransport());

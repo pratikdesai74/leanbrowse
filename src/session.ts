@@ -19,6 +19,8 @@ export interface SessionOptions {
   downloadsDir?: string;
   /** Allow/block lists for top-level navigation. */
   domainPolicy?: DomainPolicy;
+  /** Start with this saved storage state (cookies and local storage) file. */
+  storageState?: string;
 }
 
 /** A non-HTML document (currently PDF) opened in a tab, read as text. */
@@ -41,6 +43,8 @@ export class BrowserSession {
   private frameIds = new WeakMap<Frame, number>();
   private nextFrameId = 1;
   private docs = new WeakMap<Page, TextDocument>();
+  /** Last snapshot of each URL seen this session (for cheap revisits). */
+  private visits = new Map<string, RawSnapshot>();
 
   constructor(private opts: SessionOptions) {}
 
@@ -66,7 +70,7 @@ export class BrowserSession {
       for (const p of this.context.pages()) this.track(p);
     } else {
       this.browser = await chromium.launch(launchOpts);
-      this.context = await this.browser.newContext(ctxOpts);
+      this.context = await this.browser.newContext({ ...ctxOpts, storageState: this.opts.storageState });
     }
     const policy = this.opts.domainPolicy;
     if (policy?.active) {
@@ -160,16 +164,32 @@ export class BrowserSession {
     return out;
   }
 
+  /** The snapshot from the last visit to this URL in this session, if any. */
+  visited(url: string): RawSnapshot | undefined {
+    return this.visits.get(url.split('#')[0]);
+  }
+
   async snapshot(page?: Page): Promise<RawSnapshot> {
     const p = page ?? (await this.page());
+    const collect = async () => {
+      // On a fresh document, seed ids from the last visit to the same URL.
+      const fresh = await p.evaluate(() => !(window as any).__lb);
+      const prev = fresh ? this.visited(p.url()) : undefined;
+      const seed = prev?.fps && prev.next ? { fps: prev.fps, next: prev.next } : undefined;
+      return p.evaluate(collectSnapshot, { seed, withFps: true });
+    };
     let snap: RawSnapshot;
     try {
-      snap = await p.evaluate(collectSnapshot, {});
+      snap = await collect();
     } catch {
       // Page was mid-navigation; wait and retry once.
       await this.settle(p);
-      snap = await p.evaluate(collectSnapshot, {});
+      snap = await collect();
     }
+    const key = snap.url.split('#')[0];
+    this.visits.delete(key);
+    this.visits.set(key, snap);
+    if (this.visits.size > 100) this.visits.delete(this.visits.keys().next().value!);
     // Same- and cross-origin iframes: collected separately, ids prefixed "f<n>".
     const vh = snap.viewportHeight;
     for (const { frame, label, box } of await this.contentFrames(p)) {
@@ -281,6 +301,27 @@ export class BrowserSession {
     const now = await this.page();
     await this.settle(now);
     return now;
+  }
+
+  // ---- saved sessions -----------------------------------------------------------
+
+  async storageState() {
+    await this.page();
+    return this.context!.storageState();
+  }
+
+  /** Add saved cookies, and restore saved localStorage on each origin's next load. */
+  async loadStorageState(state: { cookies: any[]; origins: { origin: string; localStorage: { name: string; value: string }[] }[] }): Promise<number> {
+    await this.page();
+    if (state.cookies?.length) await this.context!.addCookies(state.cookies);
+    if (state.origins?.length) {
+      await this.context!.addInitScript((origins: { origin: string; localStorage: { name: string; value: string }[] }[]) => {
+        const o = origins.find((x) => x.origin === location.origin);
+        if (!o) return;
+        try { for (const { name, value } of o.localStorage) if (localStorage.getItem(name) === null) localStorage.setItem(name, value); } catch { /* storage blocked */ }
+      }, state.origins);
+    }
+    return state.cookies?.length ?? 0;
   }
 
   // ---- tabs -----------------------------------------------------------------
