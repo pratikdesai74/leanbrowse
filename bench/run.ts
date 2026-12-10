@@ -7,7 +7,7 @@
  *
  *   npm run bench                                # all sites, all browsers
  *   npm run bench -- --sites pypi,github         # subset of bench/sites.ts (by name)
- *   npm run bench -- --browsers lean,pw          # subset of browsers (lean, pw, cdt)
+ *   npm run bench -- --browsers lean,pw          # subset of browsers (lean, pw, cdt, ab, abd, tappi)
  *   npm run bench -- --fixture                   # offline: local fixture page only
  *   Options: --executable-path <chrome> --proxy <url> --out <file.md> --json <file.json>
  */
@@ -32,12 +32,14 @@ const browsers: BrowserAdapter[] = browserIds.map((id) => {
 /** tokens[browserId] for one site/task; undefined = that browser could not do it. */
 interface Row { site: string; task: string; tokens: Record<string, number | undefined>; note?: string }
 const rows: Row[] = [];
+/** facts[site][browserId]: did "open + read text" return the site's fact? */
+const facts: Record<string, Record<string, boolean>> = {};
 
 const ROLES_CLICK = /link|button|tab|menuitem|checkbox/;
 const ROLES_TEXT = /searchbox|textbox|combobox/;
 
 function unreachable(text: string) {
-  return /net::ERR|ERR_TUNNEL|ERR_NAME_NOT_RESOLVED|chrome-error:\/\//.test(text.slice(0, 2000));
+  return /net::ERR|ERR_TUNNEL|ERR_NAME_NOT_RESOLVED|chrome-error:\/\/|This site can.t be reached|ERR_[A-Z_]{6,}/.test(text.slice(0, 4000));
 }
 
 async function runSite(site: Site) {
@@ -56,11 +58,13 @@ async function runSite(site: Site) {
   for (const b of browsers) {
     try {
       const o = await b.open(site.url);
-      if (unreachable(o.text)) { console.log(`  ${b.name}: ${site.url} not reachable`); continue; }
+      // Some browsers only return a title on open, so judge reachability on the text too.
+      const r = await b.read();
+      if (unreachable(`${o.text}\n${r.text}`)) { console.log(`  ${b.name}: ${site.url} not reachable`); continue; }
       opened[b.id] = o.text;
       open.tokens[b.id] = o.tokens;
-      const r = await b.read();
       read.tokens[b.id] = o.tokens + r.tokens;
+      if (site.fact) (facts[site.name] ??= {})[b.id] = site.fact.test(`${o.text}\n${r.text}`);
       const s = await b.observe();
       again.tokens[b.id] = s.tokens;
       const { target, cost } = await b.find(s.text, site.click, ROLES_CLICK, site.find);
@@ -105,7 +109,7 @@ if (filter) sites = sites.filter((s) => filter.split(',').some((f) => s.name.toL
 let fixture: Awaited<ReturnType<typeof serveFixtures>> | undefined;
 if (fixtureOnly || !filter) {
   fixture = await serveFixtures();
-  const f: Site = { name: 'Local shop fixture', url: `${fixture.url}/shop.html`, click: /^Add Ridge 3 to cart$/, search: /^Search products$/, searchText: 'gaiters' };
+  const f: Site = { name: 'Local shop fixture', url: `${fixture.url}/shop.html`, click: /^Add Ridge 3 to cart$/, fact: /290 g/, search: /^Search(?: products)?$/, searchText: 'gaiters' };
   sites = fixtureOnly ? [f] : [f, ...sites];
 }
 
@@ -141,10 +145,17 @@ const complete = rows.filter((r) => browsers.every((b) => r.tokens[b.id] !== und
 const total = (id: string) => complete.reduce((n, r) => n + (r.tokens[id] ?? 0), 0);
 lines.push(`| **Total** (${complete.length} tasks all browsers completed) | | ${browsers.map((b) => `**${fmt(total(b.id))}**`).join(' | ')} |${tail(others.map((o) => `**${saved(total('lean'), total(o.id))}**`))}`);
 
+const factSites = Object.keys(facts);
+if (factSites.length) {
+  lines.push('', 'Did "open + read text" return a fact from the top of the main content? (✓ yes, ✗ no, – not run)', '');
+  lines.push(`| Site | ${browsers.map((b) => b.name).join(' | ')} |`, `|---|${browsers.map(() => ':---:').join('|')}|`);
+  for (const s of factSites) lines.push(`| ${s} | ${browsers.map((b) => (facts[s][b.id] === undefined ? '–' : facts[s][b.id] ? '✓' : '✗')).join(' | ')} |`);
+}
+
 const defLine = `Tool definitions (sent with every model request): ${browsers.map((b) => `${b.name} ${fmt(defs[b.id])}`).join(', ')} tokens.`;
 const report = `${defLine}\n\nTokens returned to the model per task (o200k_base count; lower is better).\n\n${lines.join('\n')}\n`;
 console.log(`\n${report}`);
 const out = opt('out');
 if (out) writeFileSync(out, `# Benchmark results\n\nRun: ${new Date().toISOString()}\n\n${report}`);
 const json = opt('json');
-if (json) writeFileSync(json, JSON.stringify({ date: new Date().toISOString(), toolDefinitions: defs, rows }, null, 2));
+if (json) writeFileSync(json, JSON.stringify({ date: new Date().toISOString(), toolDefinitions: defs, rows, facts }, null, 2));

@@ -11,6 +11,14 @@
  */
 import { connect, type McpHandle } from '../test/client.js';
 import { countTokens } from '../src/tokens.js';
+import { launchServer } from './servers.js';
+
+/** Start a server from bench/servers.ts and connect to it. */
+async function start(id: string, opts: { exe?: string; proxy?: string }) {
+  const { spec, cleanup } = await launchServer(id, opts);
+  const mcp = await connect(spec.command, spec.args, spec.env);
+  return { mcp, cleanup };
+}
 
 export interface Seen { text: string; tokens: number }
 export interface Target { ref: string; label: string }
@@ -66,12 +74,7 @@ export class LeanAdapter implements BrowserAdapter {
   /** What the agent has seen so far: on a revisit leanbrowse sends only changes, so ids come from earlier views. */
   private seenViews: string[] = [];
   private remember(s: Seen) { this.seenViews.push(s.text); if (this.seenViews.length > 20) this.seenViews.shift(); return s; }
-  async start({ exe, proxy }: { exe?: string; proxy?: string }) {
-    const a = ['dist/src/index.js', '--no-memory'];
-    if (exe) a.push('--executable-path', exe);
-    if (proxy) a.push('--proxy', proxy);
-    this.mcp = await connect(process.execPath, a);
-  }
+  async start(opts: { exe?: string; proxy?: string }) { ({ mcp: this.mcp } = await start('lean', opts)); }
   stop() { return this.mcp.close(); }
   async toolDefTokens() { return countTokens(JSON.stringify(await this.mcp.tools())); }
   async open(url: string) { return this.remember(seen(await this.mcp.call('navigate', { url }))); }
@@ -102,12 +105,7 @@ export class PlaywrightMcpAdapter implements BrowserAdapter {
   id = 'pw';
   name = 'Playwright MCP';
   private mcp!: McpHandle;
-  async start({ exe, proxy }: { exe?: string; proxy?: string }) {
-    const a = ['node_modules/@playwright/mcp/cli.js', '--headless', '--isolated', '--browser', 'chrome'];
-    if (exe) a.push('--executable-path', exe);
-    if (proxy) a.push('--proxy-server', proxy, '--proxy-bypass', 'localhost,127.0.0.1');
-    this.mcp = await connect(process.execPath, a);
-  }
+  async start(opts: { exe?: string; proxy?: string }) { ({ mcp: this.mcp } = await start('pw', opts)); }
   stop() { return this.mcp.close(); }
   async toolDefTokens() { return countTokens(JSON.stringify(await this.mcp.tools())); }
   /** Recent versions save the snapshot to a file and return a link; then the agent calls browser_snapshot. */
@@ -138,12 +136,7 @@ export class ChromeDevToolsMcpAdapter implements BrowserAdapter {
   id = 'cdt';
   name = 'Chrome DevTools MCP';
   private mcp!: McpHandle;
-  async start({ exe, proxy }: { exe?: string; proxy?: string }) {
-    const a = ['node_modules/chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js', '--headless', '--isolated', '--viewport', '1280x800'];
-    if (exe) a.push('--executablePath', exe);
-    if (proxy) a.push('--proxyServer', proxy, '--chrome-arg=--proxy-bypass-list=localhost;127.0.0.1');
-    this.mcp = await connect(process.execPath, a);
-  }
+  async start(opts: { exe?: string; proxy?: string }) { ({ mcp: this.mcp } = await start('cdt', opts)); }
   stop() { return this.mcp.close(); }
   async toolDefTokens() { return countTokens(JSON.stringify(await this.mcp.tools())); }
   /** navigate/click/fill only confirm the action; the agent calls take_snapshot to see the page. */
@@ -167,8 +160,122 @@ export class ChromeDevToolsMcpAdapter implements BrowserAdapter {
   }
 }
 
+
+// ---- agent-browser (Vercel Labs) ------------------------------------------------------
+
+/**
+ * agent-browser's MCP server (`agent-browser mcp`). open returns only the title,
+ * so the agent takes an interactive snapshot (`snapshot -i`, the mode its docs
+ * recommend for agents) to see the page, and calls `read` for the page text.
+ * With `delta: true` the snapshot is a JSON envelope that sends the full tree
+ * once and then only changes.
+ */
+export class AgentBrowserAdapter implements BrowserAdapter {
+  id = 'ab';
+  name = 'agent-browser';
+  protected mcp!: McpHandle;
+  protected snapArgs: Record<string, unknown> = { interactive: true };
+  async start(opts: { exe?: string; proxy?: string }) { ({ mcp: this.mcp } = await start('ab', opts)); }
+  async stop() { await this.mcp.call('agent_browser_close').catch(() => {}); await this.mcp.close(); }
+  async toolDefTokens() { return countTokens(JSON.stringify(await this.mcp.tools())); }
+  protected snap() { return this.mcp.call('agent_browser_snapshot', this.snapArgs); }
+  /** Action responses don't include the page, so the agent snapshots after each one. */
+  protected async see(response: string): Promise<Seen> {
+    const s = await this.snap();
+    return seen(s, countTokens(response));
+  }
+  async open(url: string) { return this.see(await this.mcp.call('agent_browser_open', { url })); }
+  async read() { return seen(await this.mcp.call('agent_browser_read', {})); }
+  async observe() { return seen(await this.snap()); }
+  async find(snap: string, name: RegExp, roles: RegExp) {
+    const line: LineMatcher = (l) => /- (?<role>\w+)(?: "(?<label>(?:[^"\\]|\\.)*)")?(?:.*\bref=(?<ref>e\d+))?/.exec(l)?.groups;
+    return { target: findInTree(snap, name, roles, line), cost: 0 };
+  }
+  /** Actions return before a navigation finishes, so the agent waits for load before it looks (counted). */
+  protected settle() {
+    return this.mcp.call('agent_browser_wait_for_load', { state: 'load', waitTimeoutMs: 10000 }).catch((e) => String(e));
+  }
+  async click(t: Target) {
+    const c = await this.mcp.call('agent_browser_click', { selector: `@${t.ref}` });
+    return this.see(`${c}\n${await this.settle()}`);
+  }
+  async type(t: Target, text: string) {
+    const f = await this.mcp.call('agent_browser_fill', { selector: `@${t.ref}`, text });
+    const k = await this.mcp.call('agent_browser_press', { key: 'Enter' });
+    return this.see(`${f}\n${k}\n${await this.settle()}`);
+  }
+}
+
+/** agent-browser with `snapshot delta: true` (full tree once, then changes). */
+export class AgentBrowserDeltaAdapter extends AgentBrowserAdapter {
+  id = 'abd';
+  name = 'agent-browser (delta)';
+  protected snapArgs = { interactive: true, delta: true };
+  /** Refs the agent has seen so far: a delta only lists what changed. */
+  private refs = new Map<string, { role: string; name: string }>();
+  protected snap() {
+    return super.snap().then((s) => {
+      for (const m of s.matchAll(/"(e\d+)":\s*\{\s*"name":\s*"((?:[^"\\]|\\.)*)",\s*"role":\s*"(\w+)"/g)) this.refs.set(m[1], { name: JSON.parse(`"${m[2]}"`), role: m[3] });
+      return s;
+    });
+  }
+  async find(_snap: string, name: RegExp, roles: RegExp) {
+    const hits = [...this.refs].filter(([, r]) => roles.test(r.role) && name.test(r.name));
+    const last = hits.at(-1); // newest ids win
+    return { target: last && { ref: last[0], label: `${last[1].role} "${last[1].name}"` }, cost: 0 };
+  }
+}
+
+// ---- Tappi ----------------------------------------------------------------------------
+
+/**
+ * Tappi's MCP server (`tappi mcp`, Python, needs `mcp<2`). It attaches to Chrome
+ * over CDP, so the adapter starts a headless Chrome with remote debugging. The
+ * agent sees the page with `tappi_elements` (numbered list) and reads it with
+ * `tappi_text` (which Tappi caps at 8 KB).
+ */
+export class TappiAdapter implements BrowserAdapter {
+  id = 'tappi';
+  name = 'Tappi';
+  private mcp!: McpHandle;
+  private cleanup = async () => {};
+  async start(opts: { exe?: string; proxy?: string }) { ({ mcp: this.mcp, cleanup: this.cleanup } = await start('tappi', opts)); }
+  async stop() { await this.mcp.close().catch(() => {}); await this.cleanup(); }
+  async toolDefTokens() { return countTokens(JSON.stringify(await this.mcp.tools())); }
+  private async see(response: string): Promise<Seen> {
+    const e = await this.mcp.call('tappi_elements', {});
+    return seen(e, countTokens(response));
+  }
+  async open(url: string) { return this.see(await this.mcp.call('tappi_open', { url })); }
+  async read() { return seen(await this.mcp.call('tappi_text', {})); }
+  async observe() { return seen(await this.mcp.call('tappi_elements', {})); }
+  async find(list: string, name: RegExp, roles: RegExp) {
+    for (const l of list.split('\n')) {
+      const m = /^\[(\d+)\] \(([^)]+)\) (.*?)(?: → \S+)?$/.exec(l.trim());
+      if (!m) continue;
+      const role = m[2].startsWith('input:') || m[2] === 'textarea' ? 'textbox' : m[2];
+      if (roles.test(role) && name.test(m[3])) return { target: { ref: m[1], label: `${role} "${m[3]}"` }, cost: 0 };
+    }
+    return { cost: 0 };
+  }
+  /** Tappi has no load wait; the agent uses tappi_wait so a navigation can finish (counted). */
+  private settle() { return this.mcp.call('tappi_wait', { ms: 2000 }); }
+  async click(t: Target) {
+    const c = await this.mcp.call('tappi_click', { index: Number(t.ref) });
+    return this.see(`${c}\n${await this.settle()}`);
+  }
+  async type(t: Target, text: string) {
+    const r = await this.mcp.call('tappi_type', { index: Number(t.ref), text });
+    const k = await this.mcp.call('tappi_keys', { actions: ['--enter'] });
+    return this.see(`${r}\n${k}\n${await this.settle()}`);
+  }
+}
+
 export const ADAPTERS: Record<string, () => BrowserAdapter> = {
   lean: () => new LeanAdapter(),
   pw: () => new PlaywrightMcpAdapter(),
   cdt: () => new ChromeDevToolsMcpAdapter(),
+  ab: () => new AgentBrowserAdapter(),
+  abd: () => new AgentBrowserDeltaAdapter(),
+  tappi: () => new TappiAdapter(),
 };
