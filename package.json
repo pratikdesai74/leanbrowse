@@ -42,5 +42,13 @@
     "dist/src",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pratikdesai74/leanbrowse.git"
+  },
+  "homepage": "https://github.com/pratikdesai74/leanbrowse#readme",
+  "bugs": {
+    "url": "https://github.com/pratikdesai74/leanbrowse/issues"
+  }
 }

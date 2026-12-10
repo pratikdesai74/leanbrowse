@@ -77,7 +77,7 @@ Waterproof membranes keep out puddles but trap heat. In warm climates, choose me
 Requires Node.js 20+ and Google Chrome (or any Chromium; see options).
 
 ```sh
-git clone <repo-url> leanbrowse && cd leanbrowse
+git clone https://github.com/pratikdesai74/leanbrowse && cd leanbrowse
 npm install && npm run build
 ```
 
