@@ -50,8 +50,8 @@ await step('two API sessions run in parallel and are isolated', async () => {
   assert.match(rb.json.text, /# Ridge 3/);
   assert.ok(ra.json.tokens > 0);
   // The shop sets a cookie in session A only.
-  const sa = await api('POST', `/api/sessions/${a}/save_session`, { name: 'a' });
-  const sb = await api('POST', `/api/sessions/${b}/save_session`, { name: 'b' });
+  const sa = await api('POST', `/api/sessions/${a}/session`, { action: 'save', name: 'a' });
+  const sb = await api('POST', `/api/sessions/${b}/session`, { action: 'save', name: 'b' });
   assert.match(sa.json.text, /\(1 cookies/);
   assert.match(sb.json.text, /\(0 cookies/);
   const list = await api('GET', '/api/sessions');

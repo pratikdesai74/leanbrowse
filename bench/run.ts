@@ -50,6 +50,7 @@ async function runSite(site: Site) {
   const read = row('open + read text');
   const again = row('re-observe');
   const click = row('click + see result');
+  const ret = row('return to the page');
   const opened: Record<string, string> = {};
 
   for (const b of browsers) {
@@ -67,6 +68,9 @@ async function runSite(site: Site) {
       const c = await b.click(target);
       click.tokens[b.id] = c.tokens + cost;
       if (cost) click.note = `incl. finding the target`;
+      // Go back to the page the agent saw at the start (a very common step).
+      const r2 = await b.open(site.url);
+      ret.tokens[b.id] = r2.tokens;
     } catch (e: any) {
       console.log(`  ${b.name}: error ${String(e.message).split('\n')[0]}`);
     }

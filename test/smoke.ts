@@ -128,7 +128,7 @@ await step('navigation via click returns the new page view', async () => {
 });
 
 await step('back to a page seen earlier sends only what changed, with the same ids', async () => {
-  const d = await mcp.call('back');
+  const d = await mcp.call('navigate', { url: 'back' });
   show('back (revisit)', d);
   assert.match(d, /Back on .*shop\.html \(seen earlier; same ids\)/);
   assert.ok(countTokens(d) < 120, `got ${countTokens(d)} tokens`);
@@ -256,7 +256,7 @@ await step('domain block list stops navigation', async () => {
 
 await step('site notes are saved and shown when arriving on the site', async () => {
   await mcp.call('navigate', { url: `${url}/shop.html` });
-  const r = await mcp.call('remember', { note: 'Add to cart buttons are under each product heading; cookie banner: Accept all.' });
+  const r = await mcp.call('notes', { add: 'Add to cart buttons are under each product heading; cookie banner: Accept all.' });
   assert.match(r, /Saved note 1 for 127\.0\.0\.1/);
   await mcp.call('navigate', { url: url.replace('127.0.0.1', 'localhost') + '/p/1' });
   const back = await mcp.call('navigate', { url: `${url}/p/2` });
@@ -268,9 +268,9 @@ await step('site notes are saved and shown when arriving on the site', async () 
 
 await step('sessions save and load cookies', async () => {
   await mcp.call('navigate', { url: `${url}/shop.html` });
-  const s = await mcp.call('save_session', { name: 'shop' });
+  const s = await mcp.call('session', { action: 'save', name: 'shop' });
   assert.match(s, /Saved session "shop" \(1 cookies/);
-  const l = await mcp.call('load_session', { name: 'shop' });
+  const l = await mcp.call('session', { action: 'load', name: 'shop' });
   assert.match(l, /Loaded session "shop" \(1 cookies\)/);
 });
 

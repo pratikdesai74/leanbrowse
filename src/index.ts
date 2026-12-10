@@ -84,7 +84,7 @@ const options = {
 if (arg('port') !== undefined) {
   // HTTP mode: MCP over Streamable HTTP plus a JSON API, many isolated sessions.
   if (options.userDataDir) {
-    process.stderr.write('--user-data-dir is not supported with --port (each session gets its own context). Use --storage-state or save_session instead.\n');
+    process.stderr.write('--user-data-dir is not supported with --port (each session gets its own context). Use --storage-state or the session tool instead.\n');
     process.exit(1);
   }
   const host = arg('host') ?? '127.0.0.1';

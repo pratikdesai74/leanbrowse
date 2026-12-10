@@ -1,6 +1,6 @@
 {
   "name": "leanbrowse",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A token-efficient browser for AI agents: compact views, diffs, Markdown reading, budgets, secrets, memory. MCP and HTTP.",
   "main": "dist/src/index.js",
   "scripts": {
