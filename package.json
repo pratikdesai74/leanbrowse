@@ -10,7 +10,8 @@
     "test": "npm run build && node dist/test/smoke.js && node dist/test/http.js",
     "test:verbose": "npm run build && node dist/test/smoke.js -v",
     "bench": "npm run build && node dist/bench/run.js",
-    "bench:offline": "npm run build && node dist/bench/run.js --fixture"
+    "bench:offline": "npm run build && node dist/bench/run.js --fixture",
+    "bench:agent": "npm run build && node dist/bench/agent.js"
   },
   "keywords": [
     "mcp",
@@ -30,9 +31,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@playwright/mcp": "^0.0.86",
     "@types/node": "^26.6.11",
     "@types/turndown": "^5.0.6",
+    "agent-browser": "^0.45.0",
     "chrome-devtools-mcp": "^1.16.0",
     "typescript": "^7.0.2"
   },

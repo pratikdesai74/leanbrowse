@@ -19,13 +19,15 @@ export interface Site {
   find?: string;
   search?: RegExp;
   searchText?: string;
+  /** A fact from the top of the main content: "open + read text" should return it. */
+  fact?: RegExp;
 }
 
 export const SITES: Site[] = [
-  { name: 'PyPI package page', url: 'https://pypi.org/project/requests/', click: /^Release history/ },
-  { name: 'GitHub repo page', url: 'https://github.com/microsoft/playwright', click: /^Issues/, },
-  { name: 'Node.js API docs', url: 'https://nodejs.org/api/fs.html', click: /^fs\.readFile\(path\[, options\], callback\)/, find: 'fs.readFile callback' },
-  { name: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Web_browser', click: /^History$/, search: /^Search Wikipedia/i, searchText: 'Mosaic' },
-  { name: 'Hacker News', url: 'https://news.ycombinator.com/', click: /^new$/ },
-  { name: 'MDN reference', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML/Element/a', click: /^Attributes$/ },
+  { name: 'PyPI package page', url: 'https://pypi.org/project/requests/', click: /^Release history/, fact: /supports Python 3\.10\+/ },
+  { name: 'GitHub repo page', url: 'https://github.com/microsoft/playwright', click: /^Issues/, fact: /framework for web automation and testing/i },
+  { name: 'Node.js API docs', url: 'https://nodejs.org/api/fs.html', click: /^fs\.readFile\(path\[, options\], callback\)/, find: 'fs.readFile callback', fact: /modeled on standard POSIX functions/ },
+  { name: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Web_browser', click: /^History$/, search: /^Search Wikipedia/i, searchText: 'Mosaic', fact: /software application for accessing websites/i },
+  { name: 'Hacker News', url: 'https://news.ycombinator.com/', click: /^new$/, fact: /\d+ points/ },
+  { name: 'MDN reference', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML/Element/a', click: /^Attributes$/, fact: /creates a hyperlink/i },
 ];

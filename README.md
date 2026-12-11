@@ -15,9 +15,10 @@ model never sees, confirmation before payments and deletes, prompt-injection
 warnings, notes that it keeps per site, saved logins, token traces, and
 parallel sessions over HTTP.
 
-On the pages we tested, leanbrowse used **92% fewer tokens than Playwright MCP
-and 91% fewer than Chrome DevTools MCP**, leaving out one huge documentation
-page where it was 99% fewer ([benchmark](#benchmark)).
+On the pages we tested, leanbrowse used **92% fewer tokens than Playwright MCP,
+91% fewer than Chrome DevTools MCP, 83% fewer than agent-browser and 77% fewer
+than Tappi**, leaving out one huge documentation page where the gap was even
+bigger ([benchmark](#benchmark)).
 
 ```sh
 claude mcp add leanbrowse -- npx -y leanbrowse
@@ -208,45 +209,64 @@ Every tool that returns a page accepts `max_tokens`.
 
 ## Benchmark
 
-`npm run bench` runs leanbrowse, [Playwright MCP](https://github.com/microsoft/playwright-mcp)
-(`@playwright/mcp` 0.0.86) and [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)
-(`chrome-devtools-mcp` 1.16.0) as real MCP servers over stdio. It drives them
-all through the same tasks and counts the tokens in everything each one
-returns (o200k_base tokenizer). Exact counts differ by model, but the ratios
-hold. [TESTING.md](TESTING.md) explains how to rerun it, add your own sites
-and browsers, and check the results with a real agent.
+`npm run bench` runs leanbrowse and four other browsers for agents as real MCP
+servers over stdio, drives them all through the same tasks, and counts the
+tokens in everything each one returns (o200k_base tokenizer):
+
+- [Playwright MCP](https://github.com/microsoft/playwright-mcp) (`@playwright/mcp` 0.0.86)
+- [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) (`chrome-devtools-mcp` 1.16.0)
+- [agent-browser](https://github.com/vercel-labs/agent-browser) (0.45.0, `agent-browser mcp`), with its
+  interactive snapshot (`snapshot -i`), and again in its `delta` snapshot mode
+- [Tappi](https://pypi.org/project/tappi/) (0.9.0, `tappi mcp`)
+
+Exact counts differ by model, but the ratios hold. [TESTING.md](TESTING.md)
+explains how to rerun it, add your own sites and browsers, and run the agent
+benchmark (success rate and cost with a real Claude agent).
 
 Results from 2026-12-10 (full table in [bench/RESULTS.md](bench/RESULTS.md)):
 
-| Site | Task | leanbrowse | Playwright MCP | Chrome DevTools MCP |
-|---|---|---:|---:|---:|
-| PyPI package page | open page | 1,076 | 8,058 | 7,032 |
-| PyPI package page | click a tab + see result | 433 | 31,864 | 20,174 |
-| GitHub repo page | open page | 900 | 19,777 | 18,147 |
-| GitHub repo page | open + read text | 2,833 | 19,777 | 18,147 |
-| GitHub repo page | click + see result | 528 | 14,262 | 8,688 |
-| GitHub repo page | return to the page | 25 | 19,775 | 18,147 |
-| Node.js API docs | open page | 975 | 295,731 | 264,269 |
-| Local shop fixture | click "Add to cart" + see result | 22 | 2,251 | 2,030 |
-| **All 21 tasks** | | **18,006** | **1,647,584** | **1,461,346** |
-| **Without Node.js docs** (16 tasks) | | **12,933** | **169,041** (−92%) | **140,075** (−91%) |
+| Site | Task | leanbrowse | Playwright MCP | Chrome DevTools MCP | agent-browser | Tappi |
+|---|---|---:|---:|---:|---:|---:|
+| PyPI package page | open page | 1,076 | 8,379 | 7,083 | 1,942 | 2,609 |
+| PyPI package page | open + read text | 2,057 | 8,379 | 7,083 | 9,436 | 3,619 |
+| PyPI package page | click a tab + see result | 433 | 31,873 | 20,174 | 13,992 | 15,059 |
+| GitHub repo page | open page | 900 | 19,775 | 18,147 | 7,592 | 4,390 |
+| GitHub repo page | click + see result | 528 | 14,224 | 8,688 | 5,599 | 3,463 |
+| GitHub repo page | return to the page | 25 | 19,777 | 18,147 | 7,592 | 4,390 |
+| Node.js API docs | open page | 975 | 295,731 | 264,269 | 75,103 | 25,014 |
+| Local shop fixture | click "Add to cart" + see result | 22 | 2,251 | 2,030 | 1,317 | 955 |
+| **All 21 tasks** | | **17,910** | **1,648,269** | **1,461,307** | **521,143** | **182,181** |
+| **Without Node.js docs** (16 tasks) | | **12,837** | **169,726** (−92%) | **140,036** (−91%) | **74,689** (−83%) | **55,208** (−77%) |
 
 Tool definitions are sent with every model request. They cost 2,230 tokens for
-leanbrowse, 4,572 for Playwright MCP and 7,849 for Chrome DevTools MCP.
+leanbrowse, 4,572 for Playwright MCP, 7,849 for Chrome DevTools MCP, 6,054 for
+agent-browser and 4,048 for Tappi.
 
 **How to read these numbers:**
 
-- Playwright MCP and Chrome DevTools MCP often answer an action with only a
-  confirmation or a link to a snapshot file. An agent then has to call their
-  snapshot tool to see the page, so the benchmark counts that call too.
+- Several browsers answer an action with only a confirmation ("clicked", a
+  title, a link to a snapshot file). An agent then has to look at the page, so
+  the benchmark calls that browser's own snapshot tool and counts it. For
+  agent-browser and Tappi it also counts a wait for the page to load, because
+  without one their snapshot after a click shows a half-loaded page.
 - leanbrowse's views are capped by a budget (1,500 tokens by default). On a
   big page the agent may need a follow-up call (`snapshot` with a `filter`, or
   `read` with a `section`) to find something that didn't fit. The benchmark
-  counts those calls when it needs them, but a real agent may need more of them
-  than a scripted run. The agent run in [TESTING.md](TESTING.md#3-agent-run-the-real-test)
-  measures this.
+  counts those calls when it needs them. The agent benchmark measures whether
+  a real agent copes with this.
 - "open + read text" for leanbrowse counts the first `read` page (up to 2,000
-  tokens). The other browsers' snapshots contain all of the page text.
+  tokens). The benchmark also checks that this text contains a fact from the
+  top of the main content. Every browser passed on every site except Tappi on
+  the Node.js docs, where its 8 KB text cap cut the page off.
+- Where agent-browser is cheaper: in `delta` mode, looking again at a page
+  that hasn't changed costs about 160 tokens, against leanbrowse's full view
+  (500 to 1,100 tokens). Its first view in `delta` mode is a large JSON object,
+  so it costs more overall (906,818 tokens for all 21 tasks). leanbrowse
+  already sends only changes after an action; an "unchanged" answer for a
+  repeated `snapshot` is on the roadmap.
+- [Browser Use](https://github.com/browser-use/browser-use) 1.0 has no fixed
+  page view: its MCP server runs Python that the agent writes. It is left out
+  of the token benchmark and included in the agent benchmark.
 - The published run covers the sites our build environment could reach.
   Wikipedia, Hacker News and MDN are in `bench/sites.ts` and run on your machine.
 
@@ -267,7 +287,7 @@ src/
   dom/extract.ts  Runs in the page: picks main content, strips boilerplate
 test/             Smoke tests (30 steps) and HTTP-mode tests against local fixture pages
 clients/python/   Standard-library Python client for the HTTP API
-bench/            Token benchmark: browser adapters, sites, results
+bench/            Token benchmark (run.ts, adapters.ts, sites.ts), agent benchmark (agent.ts), server launch specs (servers.ts), results
 ```
 
 - **Finding controls.** One DOM pass collects links, buttons, form fields,
@@ -293,8 +313,11 @@ with parallel sessions, Python client, a second comparison browser.
 
 Next:
 
-- [ ] Agent-level benchmark: task success rate and total tokens per task, run in CI
-- [ ] More browsers in the benchmark (Browser Use, Stagehand, Steel)
+- [x] Agent benchmark: task success rate, tokens and cost per task with a real Claude agent (`npm run bench:agent`)
+- [x] agent-browser, Tappi and Browser Use in the benchmarks
+- [ ] Publish agent benchmark results, and run a small version in CI
+- [ ] `snapshot` answers "unchanged" when the page hasn't changed since the last view
+- [ ] More browsers in the benchmark (Stagehand, Steel)
 - [ ] Learned site recipes: replay a successful action sequence without the model
 - [ ] Closed shadow roots and canvas apps (via the accessibility tree)
 - [ ] CAPTCHA and 2FA hand-off to the human
@@ -304,12 +327,13 @@ Next:
 
 ```sh
 npm test               # 33 end-to-end tests (stdio and HTTP) against local fixture pages
-npm run bench          # token benchmark vs Playwright MCP and Chrome DevTools MCP
+npm run bench          # token benchmark vs Playwright MCP, Chrome DevTools MCP, agent-browser, Tappi
 npm run bench:offline  # the same, on the local fixture only (no network)
+npm run bench:agent    # agent benchmark: a Claude agent does tasks with each browser (needs an API key)
 ```
 
 [TESTING.md](TESTING.md) covers all three levels of testing: automated tests,
-the token benchmark, and a side-by-side run with a real agent.
+the token benchmark, and the agent benchmark.
 
 ## Contributing
 

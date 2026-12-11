@@ -1,9 +1,12 @@
 {
-  "date": "2026-12-10T18:51:16.529Z",
+  "date": "2026-12-10T19:16:51.552Z",
   "toolDefinitions": {
     "lean": 2230,
     "pw": 4572,
-    "cdt": 7849
+    "cdt": 7849,
+    "ab": 6054,
+    "abd": 6054,
+    "tappi": 4048
   },
   "rows": [
     {
@@ -12,7 +15,10 @@
       "tokens": {
         "lean": 512,
         "pw": 2268,
-        "cdt": 2073
+        "cdt": 2073,
+        "ab": 1077,
+        "abd": 3304,
+        "tappi": 954
       }
     },
     {
@@ -21,7 +27,10 @@
       "tokens": {
         "lean": 759,
         "pw": 2268,
-        "cdt": 2073
+        "cdt": 2073,
+        "ab": 1454,
+        "abd": 3681,
+        "tappi": 1250
       }
     },
     {
@@ -30,7 +39,10 @@
       "tokens": {
         "lean": 512,
         "pw": 2127,
-        "cdt": 1987
+        "cdt": 1987,
+        "ab": 1070,
+        "abd": 166,
+        "tappi": 937
       }
     },
     {
@@ -39,7 +51,10 @@
       "tokens": {
         "lean": 22,
         "pw": 2251,
-        "cdt": 2030
+        "cdt": 2030,
+        "ab": 1317,
+        "abd": 499,
+        "tappi": 955
       }
     },
     {
@@ -48,7 +63,10 @@
       "tokens": {
         "lean": 42,
         "pw": 2455,
-        "cdt": 2037
+        "cdt": 2037,
+        "ab": 1077,
+        "abd": 3304,
+        "tappi": 954
       }
     },
     {
@@ -57,7 +75,10 @@
       "tokens": {
         "lean": 56,
         "pw": 250,
-        "cdt": 122
+        "cdt": 122,
+        "ab": 385,
+        "abd": 579,
+        "tappi": 969
       }
     },
     {
@@ -65,8 +86,11 @@
       "task": "open page",
       "tokens": {
         "lean": 1076,
-        "pw": 8058,
-        "cdt": 7032
+        "pw": 8379,
+        "cdt": 7083,
+        "ab": 1942,
+        "abd": 5540,
+        "tappi": 2609
       }
     },
     {
@@ -74,17 +98,23 @@
       "task": "open + read text",
       "tokens": {
         "lean": 2057,
-        "pw": 8058,
-        "cdt": 7032
+        "pw": 8379,
+        "cdt": 7083,
+        "ab": 9436,
+        "abd": 13034,
+        "tappi": 3619
       }
     },
     {
       "site": "PyPI package page",
       "task": "re-observe",
       "tokens": {
-        "lean": 1124,
-        "pw": 7890,
-        "cdt": 7097
+        "lean": 1076,
+        "pw": 8251,
+        "cdt": 6960,
+        "ab": 1938,
+        "abd": 161,
+        "tappi": 2596
       }
     },
     {
@@ -92,17 +122,23 @@
       "task": "click + see result",
       "tokens": {
         "lean": 433,
-        "pw": 31864,
-        "cdt": 20174
+        "pw": 31873,
+        "cdt": 20174,
+        "ab": 13992,
+        "abd": 32848,
+        "tappi": 15059
       }
     },
     {
       "site": "PyPI package page",
       "task": "return to the page",
       "tokens": {
-        "lean": 1154,
-        "pw": 8343,
-        "cdt": 7220
+        "lean": 1106,
+        "pw": 8056,
+        "cdt": 7216,
+        "ab": 2146,
+        "abd": 6013,
+        "tappi": 2609
       }
     },
     {
@@ -110,8 +146,11 @@
       "task": "open page",
       "tokens": {
         "lean": 900,
-        "pw": 19777,
-        "cdt": 18147
+        "pw": 19775,
+        "cdt": 18147,
+        "ab": 7592,
+        "abd": 20309,
+        "tappi": 4390
       }
     },
     {
@@ -119,8 +158,11 @@
       "task": "open + read text",
       "tokens": {
         "lean": 2833,
-        "pw": 19777,
-        "cdt": 18147
+        "pw": 19775,
+        "cdt": 18147,
+        "ab": 10515,
+        "abd": 23232,
+        "tappi": 6075
       }
     },
     {
@@ -129,7 +171,10 @@
       "tokens": {
         "lean": 900,
         "pw": 19618,
-        "cdt": 18069
+        "cdt": 18069,
+        "ab": 7557,
+        "abd": 160,
+        "tappi": 4379
       }
     },
     {
@@ -137,8 +182,11 @@
       "task": "click + see result",
       "tokens": {
         "lean": 528,
-        "pw": 14262,
-        "cdt": 8688
+        "pw": 14224,
+        "cdt": 8688,
+        "ab": 5599,
+        "abd": 13699,
+        "tappi": 3463
       }
     },
     {
@@ -146,8 +194,11 @@
       "task": "return to the page",
       "tokens": {
         "lean": 25,
-        "pw": 19775,
-        "cdt": 18147
+        "pw": 19777,
+        "cdt": 18147,
+        "ab": 7592,
+        "abd": 20309,
+        "tappi": 4390
       }
     },
     {
@@ -156,7 +207,10 @@
       "tokens": {
         "lean": 975,
         "pw": 295731,
-        "cdt": 264269
+        "cdt": 264269,
+        "ab": 75103,
+        "abd": 172236,
+        "tappi": 25014
       }
     },
     {
@@ -165,7 +219,10 @@
       "tokens": {
         "lean": 2856,
         "pw": 295731,
-        "cdt": 264269
+        "cdt": 264269,
+        "ab": 145870,
+        "abd": 243003,
+        "tappi": 26922
       }
     },
     {
@@ -174,7 +231,10 @@
       "tokens": {
         "lean": 988,
         "pw": 295643,
-        "cdt": 264226
+        "cdt": 264226,
+        "ab": 75091,
+        "abd": 160,
+        "tappi": 25003
       }
     },
     {
@@ -183,7 +243,10 @@
       "tokens": {
         "lean": 158,
         "pw": 295707,
-        "cdt": 264238
+        "cdt": 264238,
+        "ab": 75287,
+        "abd": 172345,
+        "tappi": 25020
       },
       "note": "incl. finding the target"
     },
@@ -193,8 +256,45 @@
       "tokens": {
         "lean": 96,
         "pw": 295731,
-        "cdt": 264269
+        "cdt": 264269,
+        "ab": 75103,
+        "abd": 172236,
+        "tappi": 25014
       }
     }
-  ]
+  ],
+  "facts": {
+    "Local shop fixture": {
+      "lean": true,
+      "pw": true,
+      "cdt": true,
+      "ab": true,
+      "abd": true,
+      "tappi": true
+    },
+    "PyPI package page": {
+      "lean": true,
+      "pw": true,
+      "cdt": true,
+      "ab": true,
+      "abd": true,
+      "tappi": true
+    },
+    "GitHub repo page": {
+      "lean": true,
+      "pw": true,
+      "cdt": true,
+      "ab": true,
+      "abd": true,
+      "tappi": true
+    },
+    "Node.js API docs": {
+      "lean": true,
+      "pw": true,
+      "cdt": true,
+      "ab": true,
+      "abd": true,
+      "tappi": false
+    }
+  }
 }

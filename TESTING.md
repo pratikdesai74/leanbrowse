@@ -4,7 +4,7 @@ There are three levels of checks, from quickest to most realistic:
 
 1. **Automated tests.** Does every tool work? (about 1 minute)
 2. **Token benchmark.** How many tokens does each browser send for the same tasks? (2–5 minutes)
-3. **Agent run.** Does a real agent finish real tasks with fewer tokens? (about 15 minutes)
+3. **Agent benchmark.** Does a real agent finish real tasks, and what does it cost? (about 20–40 minutes, uses API credits)
 
 Level 2 proves leanbrowse is cheaper. Level 3 proves it is cheaper *and still
 good enough to finish the job*. Both matter: a browser that sends nothing is
@@ -74,6 +74,14 @@ Browsers compared today:
 | `lean` | leanbrowse | this repo |
 | `pw` | [Playwright MCP](https://github.com/microsoft/playwright-mcp) | dev dependency `@playwright/mcp` |
 | `cdt` | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) | dev dependency `chrome-devtools-mcp` |
+| `ab` | [agent-browser](https://github.com/vercel-labs/agent-browser), interactive snapshots | dev dependency `agent-browser` |
+| `abd` | agent-browser with `delta: true` snapshots | dev dependency `agent-browser` |
+| `tappi` | [Tappi](https://pypi.org/project/tappi/) | `pip install tappi 'mcp<2'` in a venv, then `TAPPI_BIN=/path/to/venv/bin/tappi` |
+
+Tappi 0.9.0 doesn't start with the `mcp` 2.x Python package, so install it with
+`mcp<2`. The benchmark starts a headless Chrome with remote debugging for it.
+`npm run bench` runs `lean,pw,cdt` by default; add the others with
+`--browsers lean,pw,cdt,ab,abd,tappi`.
 
 For every site, each browser does the same six tasks: open the page, open
 and read its text, look at it again, click a named link or button and see
@@ -92,6 +100,9 @@ tokenizer. Exact counts differ by model, but the ratios between browsers do not.
 - **leanbrowse pays for its own shortcuts.** Its views are capped at about
   1,500 tokens. When the click target isn't in the first view, the benchmark
   calls `snapshot(filter=…)` to find it and adds those tokens to the task.
+- **A fast answer must still be a right one.** After "open + read text", the
+  benchmark checks that what came back contains a fact from the top of the
+  page's main content (`fact` in `bench/sites.ts`) and prints a ✓/✗ table.
 - The total row only counts tasks that **every** browser completed.
 - Tool definitions are reported separately. They're sent with every model
   request, so they're a fixed cost per turn.
@@ -113,45 +124,68 @@ tokenizer. Exact counts differ by model, but the ratios between browsers do not.
 
 ### Adding another browser
 
-Implement `BrowserAdapter` in `bench/adapters.ts` (start, open, read,
-observe, find, click, type) and register it in `ADAPTERS`. Any MCP browser
-server works. Browser Use, Stagehand, Steel and Hyperbrowser are good next
-candidates.
+Add how to start its MCP server to `launchServer` in `bench/servers.ts`.
+That is all the agent benchmark needs. For the token benchmark, also implement
+`BrowserAdapter` in `bench/adapters.ts` (start, open, read, observe, find,
+click, type) and register it in `ADAPTERS`. Stagehand, Steel and Hyperbrowser
+are good next candidates.
 
-## 3. Agent run (the real test)
+## 3. Agent benchmark (the real test)
 
-This checks that an agent actually **finishes tasks** with leanbrowse, not
-just that each call is smaller.
-
-**1. Add both servers to Claude Code:**
+This checks that an agent actually **finishes tasks**, not just that each
+call is smaller. `bench/agent.ts` gives a Claude agent one browser's MCP tools
+(and nothing else), asks it to do a task, and checks the final answer against
+the expected one. Same model, same prompt, same tasks for every browser.
 
 ```sh
-claude mcp add leanbrowse -- node "$(pwd)/dist/src/index.js"
-claude mcp add playwright -- npx @playwright/mcp@latest --headless --isolated
+ant auth login                        # or: export ANTHROPIC_API_KEY=...
+npm run bench:agent -- --dry-run      # start every server and list its tools; no API calls
+npm run bench:agent -- --browsers lean,pw --tasks shop    # a cheap first run
+npm run bench:agent -- --out agent.md --json agent.json   # everything
 ```
 
-**2. Run each task twice in a fresh session**, once with each browser. Use
-`/mcp` to turn off the other server, or name the browser in the prompt:
+| Flag | Default | Meaning |
+|---|---|---|
+| `--browsers` | `lean,pw,cdt,ab,tappi,bu` | Which servers (ids as in the token benchmark, plus `bu` for Browser Use) |
+| `--tasks` | all | Task ids to run, matched by substring (`shop`, `pypi`, `node`, ...) |
+| `--model` | `claude-opus-5-5` | Any Claude model id |
+| `--effort` | the model's default | `low`, `medium` or `high` |
+| `--runs` | 1 | Repeat each task to measure how steady the success rate is |
+| `--max-turns` | 25 | A task fails if the agent hasn't answered by then |
+| `--max-input` | 1,500,000 | A task fails once the agent has read this many input tokens |
 
-| # | Task prompt |
-|---|---|
-| 1 | Using the browser, open pypi.org/project/requests and tell me the latest version and the date it was released. |
-| 2 | Using the browser, go to github.com/microsoft/playwright and tell me how many open issues it has and the newest release name. |
-| 3 | Using the browser, on nodejs.org/api/fs.html find what `fs.readFile` returns when no encoding is given. |
-| 4 | Using the browser, search Wikipedia for "Mosaic web browser" and tell me what year it was released. |
-| 5 | Using the browser, on news.ycombinator.com open the top story's comments and summarize the top comment in one line. |
+Browser Use needs `pip install browser-use` and `BROWSER_USE_BIN=/path/to/browser-use`.
+Its cloud sign-in and feedback tools are hidden from the agent.
 
-**3. Record three things for each run:**
+**The tasks** (in `bench/agent.ts`): four on the local shop fixture (add two
+items to the cart, re-sort the list, fill in and submit a form, find a price)
+and five on public sites (PyPI, GitHub, the Node.js `fs` docs, a Wikipedia
+search, MDN). Each has a regex for the right answer.
 
-- **Success:** was the answer correct? (yes or no)
-- **Tokens:** run `/cost` (or check your API usage) at the end of the session.
-  For leanbrowse you can also ask the agent to call the `stats` tool.
-- **Steps:** how many browser tool calls the agent made.
+**What it reports**, per browser and per task:
 
-**4. Compare.** leanbrowse wins only if its success rate is the same as the
-other browser's **and** it uses fewer tokens. If it fails a task the other
-browser passes, please open an issue with the prompt and the transcript. That
-is the most useful bug report this project can get.
+- **Success:** right answer, wrong answer, or why it stopped (`max_turns`,
+  `input_budget`, `context_overflow`, `refusal`, `error`).
+- **Input tokens:** everything the model read, cached or not, so it includes
+  the tool definitions on every turn and the growing conversation.
+- **Output tokens, turns, tool calls,** and a **cost estimate** from the
+  model's list price (cache reads and writes priced separately).
+
+**What it costs to run.** Every task is a multi-turn agent run. With
+leanbrowse a task usually reads tens of thousands of input tokens. Browsers
+that send whole pages can read hundreds of thousands, and the Node.js docs task
+can hit the `--max-input` cap. Start with `--tasks shop` and two browsers to see
+the cost on your account before running everything.
+
+**Reading the result.** leanbrowse wins only if its success rate is at least
+the other browser's **and** it costs less. If it fails a task another browser
+passes, please open an issue with the task id and the output. That is the
+most useful bug report this project can get.
+
+You can also compare by hand in Claude Code: add two servers
+(`claude mcp add leanbrowse -- node "$(pwd)/dist/src/index.js"` and
+`claude mcp add playwright -- npx @playwright/mcp@latest --headless --isolated`),
+run the same prompt in a fresh session with each one, and compare `/cost`.
 
 ## Troubleshooting
 
